@@ -1,5 +1,13 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "model": "google/gemini-3.5-flash-lite",
+  "providers": {
+    "google": {
+      "settings": {
+        "apiKey": "{env:GEMINI_API_KEY}"
+      }
+    }
+  },
   "mcp": {
     "incidentops": {
       "type": "local",
