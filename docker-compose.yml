@@ -1,11 +1,16 @@
-# Runtime reproducible de IncidentOps: base PostgreSQL dedicada + API FastAPI.
+# Runtime reproducible de IncidentOps: base PostgreSQL con pgvector + API FastAPI.
+# Semana 3: la imagen db pasa a pgvector/pgvector:pg16 para búsqueda semántica, expone
+# 5432 para que el servidor MCP local también se conecte, y el api recibe las variables
+# de Gemini para el agente de duplicados.
 services:
   db:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-incidentops}
       POSTGRES_USER: ${POSTGRES_USER:-incidentops}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-incidentops}
+    ports:
+      - "5432:5432"
     volumes:
       - incidentops_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -17,7 +22,10 @@ services:
   api:
     build: .
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-incidentops}:${POSTGRES_PASSWORD:-dev-password}@db:5432/${POSTGRES_DB:-incidentops}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-incidentops}:${POSTGRES_PASSWORD:-incidentops}@db:5432/${POSTGRES_DB:-incidentops}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
     ports:
       - "8000:8000"
     depends_on:

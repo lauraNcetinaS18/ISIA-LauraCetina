@@ -1,10 +1,14 @@
 """Selección del adaptador outbound activo según `DATABASE_URL`."""
 
 import os
+from typing import TYPE_CHECKING
 
 from src.adapters.outbound.postgres_repository import PostgresIncidentRepository
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
 from src.application.ports import IncidentRepositoryPort
+
+if TYPE_CHECKING:
+    from src.application.services import IncidentService
 
 DEFAULT_DATABASE_URL = "sqlite:///:memory:"
 
@@ -42,3 +46,48 @@ def get_incident_repository() -> IncidentRepositoryPort:
     """
     database_url = os.environ.get("DATABASE_URL")
     return create_repository(database_url)
+
+
+def create_incident_service() -> "IncidentService":
+    """Construye `IncidentService` con los adaptadores adecuados al entorno.
+
+    - Repositorio: según `DATABASE_URL` (SQLite o PostgreSQL).
+    - Si `DATABASE_URL` apunta a PostgreSQL y existe `GEMINI_API_KEY`, conecta el
+      store semántico pgvector y el agente LangGraph de duplicados.
+    - En cualquier otro caso (SQLite, o sin clave Gemini) usa solo el detector
+      heurístico determinista y no indexa embeddings, preservando el comportamiento
+      de la Semana 2.
+    """
+    from src.application.services import IncidentService
+
+    database_url = os.environ.get("DATABASE_URL")
+    repository = create_repository(database_url)
+
+    es_postgres = bool(database_url) and database_url.startswith("postgresql://")
+    tiene_gemini = bool(os.environ.get("GEMINI_API_KEY"))
+
+    if es_postgres and tiene_gemini:
+        from src.adapters.outbound.langgraph_duplicate_detector import (
+            LangGraphDuplicateDetector,
+        )
+        from src.adapters.outbound.pgvector_semantic_store import (
+            PgVectorIncidentSemanticStore,
+        )
+
+        semantic_store = PgVectorIncidentSemanticStore(database_url)
+        detector = LangGraphDuplicateDetector(semantic_store, repository)
+        return IncidentService(
+            repository=repository,
+            semantic_store=semantic_store,
+            duplicate_detector=detector,
+        )
+
+    from src.adapters.outbound.langgraph_duplicate_detector import (
+        HeuristicDuplicateDetector,
+    )
+
+    return IncidentService(
+        repository=repository,
+        semantic_store=None,
+        duplicate_detector=HeuristicDuplicateDetector(repository),
+    )

@@ -358,7 +358,9 @@ def test_bdd_dockerignore_excluye_artefactos_y_conserva_data() -> None:
 
 def test_bdd_compose_define_db_y_api_con_dependencia_de_salud() -> None:
     contenido = (RAIZ / "docker-compose.yml").read_text(encoding="utf-8")
-    assert "postgres:16-alpine" in contenido
+    # Semana 3: la imagen db evolucionó a pgvector/pgvector:pg16 (sigue siendo
+    # PostgreSQL 16, ahora con la extensión vector para búsqueda semántica).
+    assert "pgvector/pgvector:pg16" in contenido or "postgres:16-alpine" in contenido
     assert "pg_isready" in contenido
     assert "service_healthy" in contenido
     assert "/health" in contenido

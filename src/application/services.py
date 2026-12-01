@@ -2,11 +2,22 @@
 
 import re
 import secrets
+import sys
 from datetime import datetime
 from typing import Any, get_args
 
-from src.application.ports import IncidentRepositoryPort, RepositoryUnavailableError
-from src.domain.models import Incident, IncidentStatus, TriageResult
+from src.application.ports import (
+    DuplicateDetectorPort,
+    IncidentRepositoryPort,
+    IncidentSemanticSearchPort,
+    RepositoryUnavailableError,
+)
+from src.domain.models import (
+    Incident,
+    IncidentStatus,
+    SimilarIncidentMatch,
+    TriageResult,
+)
 from src.domain.sla_calculator import evaluate_sla_status, normalize_naive_datetime
 from src.domain.triage_rules import classify_incident_report
 
@@ -25,8 +36,15 @@ class IncidentNotFoundError(LookupError):
 class IncidentService:
     """Orquesta los casos de uso de incidentes sin depender de adaptadores."""
 
-    def __init__(self, repository: IncidentRepositoryPort | None = None) -> None:
+    def __init__(
+        self,
+        repository: IncidentRepositoryPort | None = None,
+        semantic_store: IncidentSemanticSearchPort | None = None,
+        duplicate_detector: DuplicateDetectorPort | None = None,
+    ) -> None:
         self._repository = repository
+        self._semantic_store = semantic_store
+        self._duplicate_detector = duplicate_detector
 
     def triage_incident(self, incident_id: str, raw_text: str) -> TriageResult:
         """Valida la entrada y clasifica el reporte usando el dominio."""
@@ -71,13 +89,6 @@ class IncidentService:
 
         triage = classify_incident_report(incident_id, raw_text)
         clave = triage.duplicate_group_key or ""
-        duplicados = sorted(
-            {
-                incidente.incident_id
-                for incidente in self._repository.find_open_duplicates(clave)
-                if incidente.incident_id != incident_id
-            }
-        )
         incidente = Incident(
             incident_id=incident_id,
             title=title,
@@ -92,6 +103,46 @@ class IncidentService:
         )
         self._repository.save_incident(incidente, triage.duplicate_group_key)
 
+        # Detección de duplicados: agéntica si hay un detector inyectado, o la
+        # heurística clásica de la Semana 2 si no lo hay (retrocompatible).
+        if self._duplicate_detector is not None:
+            deteccion = self._duplicate_detector.detect_open_duplicates(
+                incident_id=incident_id,
+                title=title,
+                raw_text=raw_text,
+                duplicate_group_key=clave,
+            )
+            duplicados = sorted(
+                {dup for dup in deteccion.duplicate_of if dup != incident_id}
+            )
+            es_duplicado = deteccion.is_duplicate
+        else:
+            duplicados = sorted(
+                {
+                    otro.incident_id
+                    for otro in self._repository.find_open_duplicates(clave)
+                    if otro.incident_id != incident_id
+                }
+            )
+            es_duplicado = bool(duplicados)
+
+        # Indexado semántico tras persistir; un fallo de cuota/red no aborta el alta.
+        if self._semantic_store is not None:
+            try:
+                self._semantic_store.index_incident(
+                    incident_id=incident_id,
+                    title=title,
+                    raw_text=raw_text,
+                    component=incidente.component,
+                    status=incidente.status,
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(
+                    f"[IncidentService] Aviso: no se pudo indexar {incident_id} "
+                    f"en el store semántico: {exc}",
+                    file=sys.stderr,
+                )
+
         return {
             "incident_id": incidente.incident_id,
             "title": incidente.title,
@@ -102,8 +153,47 @@ class IncidentService:
             "duplicate_group_key": incidente.duplicate_group_key,
             "status": incidente.status,
             "created_at": incidente.created_at.isoformat(),
-            "is_duplicate": bool(duplicados),
+            "is_duplicate": es_duplicado,
             "duplicate_of": duplicados,
+        }
+
+    def search_similar_incidents(
+        self,
+        query: str | None,
+        limit: int = 5,
+        only_open: bool = True,
+    ) -> dict[str, Any]:
+        """Busca incidentes semánticamente similares a `query` por similitud coseno.
+
+        Requiere un `IncidentSemanticSearchPort` configurado. Valida que la consulta
+        no esté vacía y que `limit` sea positivo antes de delegar en el store.
+        """
+        if self._semantic_store is None:
+            raise ValidationError("La búsqueda semántica no está configurada")
+        if query is None or not query.strip():
+            raise ValidationError("query no puede estar vacío")
+        if limit <= 0:
+            raise ValidationError("limit debe ser un entero positivo")
+
+        coincidencias: list[SimilarIncidentMatch] = self._semantic_store.search_similar(
+            query_text=query.strip(),
+            limit=limit,
+            only_open=only_open,
+        )
+        return {
+            "query": query.strip(),
+            "count": len(coincidencias),
+            "matches": [
+                {
+                    "incident_id": m.incident_id,
+                    "title": m.title,
+                    "component": m.component,
+                    "status": m.status,
+                    "similarity_score": round(m.similarity_score, 6),
+                    "snippet": m.snippet,
+                }
+                for m in coincidencias
+            ],
         }
 
     def evaluate_incident_sla(

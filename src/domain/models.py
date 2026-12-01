@@ -10,6 +10,41 @@ TeamName = Literal["Backend-Core", "Platform-SRE", "Data-DBA", "Security-IAM"]
 
 
 @dataclass(frozen=True)
+class SimilarIncidentMatch:
+    """Coincidencia de incidente similar recuperada por búsqueda semántica.
+
+    Representa un candidato devuelto por `IncidentSemanticSearchPort.search_similar`:
+    un incidente abierto cuyo texto es cercano al de la consulta según similitud
+    coseno en el espacio de embeddings. Es un modelo puro de dominio: no conoce
+    `pgvector`, `psycopg` ni el proveedor de embeddings.
+    """
+
+    incident_id: str
+    title: str
+    component: str
+    status: IncidentStatus
+    similarity_score: float
+    snippet: str
+
+
+@dataclass(frozen=True)
+class DuplicateDetectionResult:
+    """Resultado de la detección de duplicados abiertos de un incidente.
+
+    Lo produce un `DuplicateDetectorPort` (heurístico o agéntico). `strategy`
+    documenta qué camino decidió el resultado (p. ej. `heuristic`,
+    `heuristic_fallback`, `semantic_short_circuit`, `llm_verified`) para trazabilidad,
+    y `candidate_ids` lista los incidentes evaluados antes de decidir.
+    """
+
+    is_duplicate: bool
+    duplicate_of: list[str]
+    strategy: str
+    rationale: str
+    candidate_ids: list[str]
+
+
+@dataclass(frozen=True)
 class SLARule:
     """Define el acuerdo de nivel de servicio (SLA) para un nivel de severidad."""
 

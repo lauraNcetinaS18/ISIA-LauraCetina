@@ -1,8 +1,13 @@
 """Puertos de aplicación de IncidentOps."""
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
-from src.domain.models import Incident
+from src.domain.models import (
+    DuplicateDetectionResult,
+    Incident,
+    IncidentStatus,
+    SimilarIncidentMatch,
+)
 
 
 class RepositoryUnavailableError(RuntimeError):
@@ -49,4 +54,61 @@ class IncidentRepositoryPort(Protocol):
         que no hay conectividad y lanza `RepositoryUnavailableError` ante un fallo de
         conexión o timeout que deba clasificarse como no disponible.
         """
+        ...
+
+
+@runtime_checkable
+class IncidentSemanticSearchPort(Protocol):
+    """Contrato de búsqueda semántica de incidentes por similitud de embeddings.
+
+    Lo implementa un adaptador outbound (p. ej. PostgreSQL + pgvector). El dominio y
+    la aplicación no conocen el motor vectorial ni el proveedor de embeddings.
+    """
+
+    def index_incident(
+        self,
+        incident_id: str,
+        title: str,
+        raw_text: str,
+        component: str,
+        status: IncidentStatus,
+    ) -> None:
+        """Calcula el embedding del incidente y lo indexa (upsert) para búsquedas."""
+        ...
+
+    def search_similar(
+        self,
+        query_text: str,
+        limit: int = 5,
+        only_open: bool = True,
+        exclude_incident_id: str | None = None,
+        min_similarity: float = 0.45,
+    ) -> list[SimilarIncidentMatch]:
+        """Devuelve los incidentes más cercanos a `query_text` por similitud coseno.
+
+        Filtra por estados abiertos cuando `only_open=True`, excluye
+        `exclude_incident_id` y descarta coincidencias con puntaje inferior a
+        `min_similarity`. El orden es por `similarity_score` descendente.
+        """
+        ...
+
+
+@runtime_checkable
+class DuplicateDetectorPort(Protocol):
+    """Contrato de detección de duplicados abiertos de un incidente recién creado.
+
+    Una implementación puede ser puramente heurística (igualdad de
+    `duplicate_group_key`) o agéntica (recuperación semántica + verificación con LLM
+    y fallback determinista). `IncidentService.create_incident` lo consume si está
+    inyectado; si no, conserva el comportamiento de la Semana 2.
+    """
+
+    def detect_open_duplicates(
+        self,
+        incident_id: str,
+        title: str,
+        raw_text: str,
+        duplicate_group_key: str,
+    ) -> DuplicateDetectionResult:
+        """Decide si el incidente duplica a otros abiertos y explica la estrategia."""
         ...
