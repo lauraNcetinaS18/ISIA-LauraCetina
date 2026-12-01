@@ -116,5 +116,18 @@ def sla(
     typer.echo(json.dumps(resultado, ensure_ascii=False))
 
 
+@app.command("health")
+def health() -> None:
+    """Consulta la conectividad real con la base configurada y emite JSON."""
+    service = IncidentService(get_incident_repository())
+    resultado = service.check_health()
+    typer.echo(json.dumps(resultado, ensure_ascii=False))
+    if resultado["database"] != "connected":
+        typer.echo(
+            "Error: la base de datos configurada no está disponible", err=True
+        )
+        raise typer.Exit(code=1)
+
+
 if __name__ == "__main__":
     app()

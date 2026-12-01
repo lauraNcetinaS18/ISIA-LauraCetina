@@ -5,6 +5,16 @@ from typing import Protocol
 from src.domain.models import Incident
 
 
+class RepositoryUnavailableError(RuntimeError):
+    """Indica un fallo de conectividad o timeout del motor de persistencia.
+
+    Es neutral respecto al driver: los adaptadores la lanzan con `raise ... from exc`
+    solo ante fallos de conexión o tiempo agotado, de modo que `IncidentService`
+    pueda clasificarlos como base no disponible sin importar `sqlite3` ni `psycopg`.
+    Cualquier otra excepción se propaga sin enmascararse.
+    """
+
+
 class IncidentRepositoryPort(Protocol):
     """Contrato de persistencia consumido por los casos de uso."""
 
@@ -32,4 +42,11 @@ class IncidentRepositoryPort(Protocol):
         """Lista solo OPEN e IN_PROGRESS; el resumen de H002 no cambia."""
         ...
 
-    def check_health(self) -> bool: ...
+    def check_health(self) -> bool:
+        """Ejecuta una consulta real de ida y vuelta sobre la base configurada.
+
+        Devuelve `True` si la consulta respondió, `False` si el adaptador determina
+        que no hay conectividad y lanza `RepositoryUnavailableError` ante un fallo de
+        conexión o timeout que deba clasificarse como no disponible.
+        """
+        ...

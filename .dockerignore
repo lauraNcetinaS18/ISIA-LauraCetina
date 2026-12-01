@@ -1,0 +1,30 @@
+# Control de versiones y entornos locales
+.git
+.gitignore
+.venv
+venv
+
+# Cachés y artefactos de herramientas
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+**/.ruff_cache
+
+# Bases de datos locales y secretos (no se copian a la imagen)
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+
+# Material de especificación y documentación (no es necesario en runtime)
+specs/
+docs/
+tests/
+.specify/
+.opencode/
+
+# Documentos del taller y bitácoras
+*.pdf
+*.md

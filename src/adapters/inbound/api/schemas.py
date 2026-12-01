@@ -1,10 +1,16 @@
 """Esquemas Pydantic del adaptador REST."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.domain.models import IncidentStatus, SeverityLevel, TeamName
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok", "error"]
+    database: Literal["connected", "unavailable"]
 
 
 class TriageRequest(BaseModel):

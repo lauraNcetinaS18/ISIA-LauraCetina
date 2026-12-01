@@ -2,17 +2,19 @@
 
 from datetime import datetime
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Response, status
 
 from src.adapters.inbound.api.schemas import (
     ActiveIncidentsSummaryResponse,
     CreateIncidentRequest,
+    HealthResponse,
     IncidentCreatedResponse,
     SLAEvaluationResponse,
     TriageRequest,
     TriageResponse,
 )
 from src.adapters.outbound.factory import get_incident_repository
+from src.application.ports import IncidentRepositoryPort
 from src.application.services import (
     IncidentNotFoundError,
     IncidentService,
@@ -20,10 +22,24 @@ from src.application.services import (
 )
 
 
-def create_app() -> FastAPI:
-    """Construye la aplicación FastAPI con el caso de uso de triaje."""
+def create_app(repository: IncidentRepositoryPort | None = None) -> FastAPI:
+    """Construye la aplicación FastAPI con el caso de uso de triaje.
+
+    El parámetro `repository` solo se usa en pruebas para inyectar un doble o un
+    adaptador concreto; en ejecución normal se obtiene de la fábrica según
+    `DATABASE_URL`.
+    """
     app = FastAPI(title="IncidentOps Triage", version="1.0.0")
-    service = IncidentService(get_incident_repository())
+    service = IncidentService(
+        repository if repository is not None else get_incident_repository()
+    )
+
+    @app.get("/health", response_model=HealthResponse)
+    def health(response: Response) -> HealthResponse:
+        informe = service.check_health()
+        if informe["database"] != "connected":
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return HealthResponse(**informe)
 
     @app.post("/v1/triage", response_model=TriageResponse)
     def triage(request: TriageRequest) -> TriageResponse:

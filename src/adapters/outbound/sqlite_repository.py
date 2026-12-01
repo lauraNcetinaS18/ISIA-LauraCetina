@@ -4,7 +4,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any
 
-from src.application.ports import IncidentRepositoryPort
+from src.application.ports import IncidentRepositoryPort, RepositoryUnavailableError
 from src.domain.models import Incident
 from src.domain.sla_calculator import SLA_POLICY_TABLE
 
@@ -167,8 +167,13 @@ class SQLiteIncidentRepository(IncidentRepositoryPort):
         return [self._fila_a_incidente(fila) for fila in filas]
 
     def check_health(self) -> bool:
-        """Comprueba que la conexión SQLite responde."""
-        fila = self.conn.execute("SELECT 1").fetchone()
+        """Comprueba que la conexión SQLite responde con una consulta real."""
+        try:
+            fila = self.conn.execute("SELECT 1").fetchone()
+        except sqlite3.Error as exc:
+            raise RepositoryUnavailableError(
+                "La base SQLite no respondió a la consulta de salud"
+            ) from exc
         return fila is not None and fila[0] == 1
 
     def close(self) -> None:

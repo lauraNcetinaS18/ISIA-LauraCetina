@@ -5,7 +5,7 @@ import secrets
 from datetime import datetime
 from typing import Any, get_args
 
-from src.application.ports import IncidentRepositoryPort
+from src.application.ports import IncidentRepositoryPort, RepositoryUnavailableError
 from src.domain.models import Incident, IncidentStatus, TriageResult
 from src.domain.sla_calculator import evaluate_sla_status, normalize_naive_datetime
 from src.domain.triage_rules import classify_incident_report
@@ -167,6 +167,26 @@ class IncidentService:
             "breached_count": sum(1 for detalle in detalles if detalle["is_breached"]),
             "incidents": detalles,
         }
+
+    def check_health(self) -> dict[str, str]:
+        """Devuelve el informe de salud consultando la conectividad real del motor.
+
+        Clasifica como no disponible tanto `check_health()` en `False` como
+        `RepositoryUnavailableError`. Cualquier otra excepción se propaga para no
+        enmascarar errores ajenos a la conectividad (`HealthReport.status`,
+        `HealthReport.database`).
+        """
+        if self._repository is None:
+            raise ValidationError("Repositorio de incidentes no configurado")
+
+        try:
+            disponible = self._repository.check_health()
+        except RepositoryUnavailableError:
+            disponible = False
+
+        if disponible:
+            return {"status": "ok", "database": "connected"}
+        return {"status": "error", "database": "unavailable"}
 
     def _generate_unique_id(self) -> str:
         while True:
