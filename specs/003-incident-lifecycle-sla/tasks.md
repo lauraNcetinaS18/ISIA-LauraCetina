@@ -29,9 +29,9 @@ description: "Task list for feature implementation"
 
 **Purpose**: Prerrequisitos de gobernanza y documentación anteriores a cualquier historia
 
-- [ ] T001 Verificar que `pyproject.toml`, `src/domain/`, `src/application/`, `src/adapters/inbound/`, `src/adapters/outbound/` y `tests/` conservan la topología de ADR-003 sin añadir dependencias ni proyectos nuevos
-- [ ] T002 Verificar que la enmienda constitucional 2.0.0 está aplicada en `.specify/memory/constitution.md` y `docs/constitution.md`: código de salida CLI 1 en todos los subcomandos, HTTP 422 en REST, versión 2.0.0 y `Last Amended` 2026-11-24
-- [ ] T003 [P] Verificar la documentación CLI alineada con la enmienda 2.0.0 en `specs/001-triage-endpoint-manual.md` (códigos 0/1 explícitos) y `specs/002-active-incidents-summary/contracts/cli-summary.md` (exit 1), sin cambiar payloads ni reglas
+- [x] T001 Verificar que `pyproject.toml`, `src/domain/`, `src/application/`, `src/adapters/inbound/`, `src/adapters/outbound/` y `tests/` conservan la topología de ADR-003 sin añadir dependencias ni proyectos nuevos
+- [x] T002 Verificar que la enmienda constitucional 2.0.0 está aplicada en `.specify/memory/constitution.md` y `docs/constitution.md`: código de salida CLI 1 en todos los subcomandos, HTTP 422 en REST, versión 2.0.0 y `Last Amended` 2026-11-24
+- [x] T003 [P] Verificar la documentación CLI alineada con la enmienda 2.0.0 en `specs/001-triage-endpoint-manual.md` (códigos 0/1 explícitos) y `specs/002-active-incidents-summary/contracts/cli-summary.md` (exit 1), sin cambiar payloads ni reglas
 
 ---
 
@@ -41,11 +41,11 @@ description: "Task list for feature implementation"
 
 **⚠️ CRITICAL**: No iniciar trabajo de historias hasta terminar esta fase
 
-- [ ] T004 [P] Ampliar `Incident` en `src/domain/models.py` con `recommended_team` y `duplicate_group_key` usando `field(default=None, compare=False)`, conservando las definiciones de `data-model.md` para `Incident.incident_id`, `Incident.title`, `Incident.component`, `Incident.severity`, `Incident.status`, `Incident.created_at`, `Incident.resolved_at` e `Incident.raw_text`
-- [ ] T005 [P] Añadir en `src/domain/sla_calculator.py` un helper de normalización que rechace marcas aware y devuelva sin transformar las naive, invocándolo antes de comparar `Incident.created_at`, `Incident.resolved_at` y el tiempo de referencia según `data-model.md`, sin alterar los seis resultados deterministas actuales
-- [ ] T006 [P] Documentar en `src/application/ports.py` el nuevo contrato de `find_open_duplicates`: igualdad exacta de `Incident.duplicate_group_key` y estados OPEN/IN_PROGRESS/ESCALATION_REQUIRED de `Incident.status`, con RESOLVED excluido y orden ascendente por ID, según `data-model.md` y `contracts/repository-port.md`
-- [ ] T007 Extender el esquema y la reconstrucción en `src/adapters/outbound/sqlite_repository.py` con las columnas nullable y el índice `idx_incidents_dup_key` descritos en `data-model.md` para `Incident.raw_text`, `Incident.recommended_team`, `Incident.duplicate_group_key`, `Incident.incident_id`, `Incident.created_at` e `Incident.resolved_at`, manteniendo `incident_duplicates`, `list_active_incidents` y `check_health` sin cambios
-- [ ] T008 Preparar en `tests/conftest.py` una fixture de base de datos SQLite temporal que fije `DATABASE_URL` antes de construir la app y la CLI, con incidentes sembrados usando IDs `INC-` + 8 hex según `data-model.md` (`Incident.incident_id`), conforme a la decisión R7 de `research.md`
+- [x] T004 [P] Ampliar `Incident` en `src/domain/models.py` con `Incident.raw_text` (`field(default="", compare=False)`), `Incident.recommended_team` (`field(default=None, compare=False)`) e `Incident.duplicate_group_key` (`field(default=None, compare=False)`), añadidos después de `Incident.resolved_at` para no romper las construcciones posicionales de H002, conservando las definiciones de `data-model.md` para `Incident.incident_id`, `Incident.title`, `Incident.component`, `Incident.severity`, `Incident.status`, `Incident.created_at` e `Incident.resolved_at`; los tres campos nuevos no participan en SLA ni triaje
+- [x] T005 [P] Añadir en `src/domain/sla_calculator.py` un helper de normalización que rechace marcas aware y devuelva sin transformar las naive, invocándolo antes de comparar `Incident.created_at`, `Incident.resolved_at` y el tiempo de referencia según `data-model.md`, sin alterar los seis resultados deterministas actuales
+- [x] T006 [P] Documentar en `src/application/ports.py` el nuevo contrato de `find_open_duplicates`: lectura de `incidents.duplicate_group_key` con `idx_incidents_dup_key`, igualdad exacta de `Incident.duplicate_group_key` y estados OPEN/IN_PROGRESS/ESCALATION_REQUIRED de `Incident.status`, con RESOLVED excluido y orden ascendente por `Incident.incident_id`, dejando `incident_duplicates` solo por compatibilidad con H002, según `data-model.md` y `contracts/repository-port.md`
+- [x] T007 Extender en `src/adapters/outbound/sqlite_repository.py` el esquema con las columnas nullable y el índice `idx_incidents_dup_key` descritos en `data-model.md` para `Incident.raw_text`, `Incident.recommended_team`, `Incident.duplicate_group_key`, `Incident.incident_id`, `Incident.created_at` e `Incident.resolved_at`; actualizar `save_incident` para escribir `Incident.raw_text`, `Incident.recommended_team` e `Incident.duplicate_group_key` en `incidents` (manteniendo `incident_duplicates` sincronizada por compatibilidad con H002), `get_incident`/`_fila_a_incidente` para reconstruirlos con `raw_text NULL -> ""`, y `find_open_duplicates` para leer `Incident.duplicate_group_key` con el índice, incluir OPEN/IN_PROGRESS/ESCALATION_REQUIRED de `Incident.status`, excluir RESOLVED y ordenar por `Incident.incident_id` ascendente; mantener el filtro y el resultado de `list_active_incidents` sin cambios (solo se amplía su proyección SELECT para reconstruir los campos nuevos) y dejar `check_health` sin cambios
+- [x] T008 Preparar en `tests/conftest.py` una fixture de base de datos SQLite temporal que fije `DATABASE_URL` antes de construir la app y la CLI, con incidentes sembrados usando IDs `INC-` + 8 hex según `data-model.md` (`Incident.incident_id`), conforme a la decisión R7 de `research.md`
 
 **Checkpoint**: Base lista; las historias pueden comenzar en paralelo si hay capacidad
 
@@ -59,14 +59,14 @@ description: "Task list for feature implementation"
 
 ### Tests for User Story 1 ⚠️
 
-- [ ] T009 [US1] Escribir primero en `tests/test_spec_003_lifecycle_sla.py` los BDD de US1 para creación sin duplicado, con duplicado OPEN, con RESOLVED + ESCALATION_REQUIRED, múltiples equivalentes con IDs desordenados y aserción de orden ascendente en `duplicate_of`, campos vacíos, omisión de `status`/`created_at`, ID inválido o duplicado, y marca aware; verificar que fallan antes de T010
+- [x] T009 [US1] Escribir primero en `tests/test_spec_003_lifecycle_sla.py` los BDD de US1 para creación sin duplicado, con duplicado OPEN, con RESOLVED + ESCALATION_REQUIRED, múltiples equivalentes con IDs desordenados y aserción de orden ascendente en `duplicate_of`, campos vacíos, omisión de `status`/`created_at`, ID inválido o duplicado, y marca aware; verificar que fallan antes de T010
 
 ### Implementation for User Story 1
 
-- [ ] T010 [P] [US1] Implementar `create_incident`, `ValidationError` y `IncidentNotFoundError` en `src/application/services.py`, generando IDs con `secrets.token_hex(4)`, validando y normalizando según `data-model.md` los campos `Incident.title`, `Incident.raw_text`, `Incident.incident_id`, `Incident.created_at`, `Incident.status`, `Incident.component`, `Incident.severity`, `Incident.recommended_team` e `Incident.duplicate_group_key`, reutilizando `classify_incident_report` y `find_open_duplicates` sin redefinir reglas
-- [ ] T011 [P] [US1] Crear en `src/adapters/inbound/api/schemas.py` los modelos `CreateIncidentRequest` e `IncidentCreatedResponse` con los campos y el orden de `data-model.md`: `CreateIncidentRequest.title`, `CreateIncidentRequest.raw_text`, `CreateIncidentRequest.incident_id`, `CreateIncidentRequest.created_at`, `CreateIncidentRequest.status`, e `IncidentCreatedResponse.incident_id`, `IncidentCreatedResponse.title`, `IncidentCreatedResponse.component`, `IncidentCreatedResponse.severity`, `IncidentCreatedResponse.recommended_team`, `IncidentCreatedResponse.rationale`, `IncidentCreatedResponse.duplicate_group_key`, `IncidentCreatedResponse.status`, `IncidentCreatedResponse.created_at`, `IncidentCreatedResponse.is_duplicate`, `IncidentCreatedResponse.duplicate_of`
-- [ ] T012 [US1] Añadir `POST /api/v1/incidents` en `src/adapters/inbound/api/app.py`, delegando en `IncidentService.create_incident`, mapeando `ValidationError`/`ValueError` a HTTP 422 y serializando con el orden definido en `src/adapters/inbound/api/schemas.py` y `contracts/http-lifecycle.md`
-- [ ] T013 [US1] Ejecutar `uv run pytest -v tests/test_spec_003_lifecycle_sla.py tests/test_spec_001_triage.py` y confirmar que los BDD de US1 pasan y que `src/adapters/inbound/api/app.py` no altera la ruta `POST /v1/triage` verificada en `tests/test_spec_001_triage.py`
+- [x] T010 [P] [US1] Implementar `create_incident`, `ValidationError` y `IncidentNotFoundError` en `src/application/services.py`, generando IDs con `secrets.token_hex(4)` y reintentando ante colisión, aplicando `status=OPEN` cuando se omite y `created_at=datetime.now()` cuando se omite, validando sin transformar `Incident.title` e `Incident.raw_text` (solo rechazo de vacío o solo espacios) y normalizando/validando según `data-model.md` los campos `Incident.incident_id`, `Incident.created_at`, `Incident.status`, `Incident.component`, `Incident.severity`, `Incident.recommended_team` e `Incident.duplicate_group_key` (rechazando marcas aware), reutilizando `classify_incident_report` y `find_open_duplicates` sin redefinir reglas
+- [x] T011 [P] [US1] Crear en `src/adapters/inbound/api/schemas.py` los modelos `CreateIncidentRequest` e `IncidentCreatedResponse` con los campos y el orden de `data-model.md`: `CreateIncidentRequest.title`, `CreateIncidentRequest.raw_text`, `CreateIncidentRequest.incident_id`, `CreateIncidentRequest.created_at`, `CreateIncidentRequest.status`, e `IncidentCreatedResponse.incident_id`, `IncidentCreatedResponse.title`, `IncidentCreatedResponse.component`, `IncidentCreatedResponse.severity`, `IncidentCreatedResponse.recommended_team`, `IncidentCreatedResponse.rationale`, `IncidentCreatedResponse.duplicate_group_key`, `IncidentCreatedResponse.status`, `IncidentCreatedResponse.created_at`, `IncidentCreatedResponse.is_duplicate`, `IncidentCreatedResponse.duplicate_of`
+- [x] T012 [US1] Añadir `POST /api/v1/incidents` en `src/adapters/inbound/api/app.py`, delegando en `IncidentService.create_incident`, mapeando `ValidationError`/`ValueError` a HTTP 422 y serializando con el orden definido en `src/adapters/inbound/api/schemas.py` y `contracts/http-lifecycle.md`
+- [x] T013 [US1] Ejecutar `uv run pytest -v tests/test_spec_003_lifecycle_sla.py tests/test_spec_001_triage.py` y confirmar que los BDD de US1 pasan y que `src/adapters/inbound/api/app.py` no altera la ruta `POST /v1/triage` verificada en `tests/test_spec_001_triage.py`
 
 **Checkpoint**: US1 funciona y es verificable de forma independiente
 
@@ -80,14 +80,14 @@ description: "Task list for feature implementation"
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T014 [US2] Escribir primero en `tests/test_spec_003_lifecycle_sla.py` los BDD de US2 para el caso de referencia 120/480/360, ID inexistente (404), `reference_time` anterior, igual y omisión, escalamiento al 75 %, y `reference_time` aware o malformado; verificar que fallan antes de T015
+- [x] T014 [US2] Escribir primero en `tests/test_spec_003_lifecycle_sla.py` los BDD de US2 para el caso de referencia 120/480/360, ID inexistente (404), `reference_time` anterior, igual y omisión, escalamiento al 75 %, y `reference_time` aware o malformado; verificar que fallan antes de T015
 
 ### Implementation for User Story 2
 
-- [ ] T015 [US2] Implementar `evaluate_incident_sla` en `src/application/services.py`, recuperando con `get_incident`, normalizando `Incident.created_at` según `data-model.md`, delegando en `evaluate_sla_status` y devolviendo `SLAEvaluation.incident_id`, `SLAEvaluation.severity`, `SLAEvaluation.elapsed_minutes`, `SLAEvaluation.allowed_minutes`, `SLAEvaluation.remaining_minutes`, `SLAEvaluation.is_breached` y `SLAEvaluation.requires_escalation` definidos en `data-model.md`, con `IncidentNotFoundError` para IDs inexistentes
-- [ ] T016 [P] [US2] Crear `SLAEvaluationResponse` en `src/adapters/inbound/api/schemas.py` con `SLAEvaluationResponse.incident_id`, `SLAEvaluationResponse.severity`, `SLAEvaluationResponse.elapsed_minutes`, `SLAEvaluationResponse.allowed_minutes`, `SLAEvaluationResponse.remaining_minutes`, `SLAEvaluationResponse.is_breached` y `SLAEvaluationResponse.requires_escalation`, según `data-model.md` y `contracts/http-lifecycle.md`
-- [ ] T017 [US2] Añadir `GET /api/v1/incidents/{incident_id}/sla` en `src/adapters/inbound/api/app.py`, leyendo el parámetro opcional `reference_time`, mapeando `IncidentNotFoundError` a 404 y `ValidationError`/`ValueError` a 422, sin reimplementar SLA
-- [ ] T018 [US2] Ejecutar `uv run python -m src.domain.sla_calculator` y `uv run pytest -v tests/test_spec_003_lifecycle_sla.py`, confirmando que `src/domain/sla_calculator.py` conserva `RESULTADO: TODOS LOS CASOS PASAN` y que el escenario de referencia devuelve 120, 480 y 360 minutos
+- [x] T015 [US2] Implementar `evaluate_incident_sla` en `src/application/services.py`, recuperando con `get_incident`, usando `datetime.now()` cuando `reference_time` se omite, normalizando y rechazando marcas aware de `Incident.created_at` y `reference_time` según `data-model.md`, delegando en `evaluate_sla_status` y devolviendo `SLAEvaluation.incident_id`, `SLAEvaluation.severity`, `SLAEvaluation.elapsed_minutes`, `SLAEvaluation.allowed_minutes`, `SLAEvaluation.remaining_minutes`, `SLAEvaluation.is_breached` y `SLAEvaluation.requires_escalation` definidos en `data-model.md`, con `IncidentNotFoundError` para IDs inexistentes
+- [x] T016 [P] [US2] Crear `SLAEvaluationResponse` en `src/adapters/inbound/api/schemas.py` con `SLAEvaluationResponse.incident_id`, `SLAEvaluationResponse.severity`, `SLAEvaluationResponse.elapsed_minutes`, `SLAEvaluationResponse.allowed_minutes`, `SLAEvaluationResponse.remaining_minutes`, `SLAEvaluationResponse.is_breached` y `SLAEvaluationResponse.requires_escalation`, según `data-model.md` y `contracts/http-lifecycle.md`
+- [x] T017 [US2] Añadir `GET /api/v1/incidents/{incident_id}/sla` en `src/adapters/inbound/api/app.py`, leyendo el parámetro opcional `reference_time` y pasando `None` al servicio cuando se omite para que resuelva el instante actual, mapeando `IncidentNotFoundError` a 404 y `ValidationError`/`ValueError` a 422, sin reimplementar SLA
+- [x] T018 [US2] Ejecutar `uv run python -m src.domain.sla_calculator` y `uv run pytest -v tests/test_spec_003_lifecycle_sla.py`, confirmando que `src/domain/sla_calculator.py` conserva `RESULTADO: TODOS LOS CASOS PASAN` y que el escenario de referencia devuelve 120, 480 y 360 minutos
 
 **Checkpoint**: US1 y US2 funcionan de forma independiente
 
@@ -101,13 +101,13 @@ description: "Task list for feature implementation"
 
 ### Tests for User Story 3 ⚠️
 
-- [ ] T019 [US3] Escribir primero en `tests/test_spec_003_lifecycle_sla.py` los BDD de US3 para paridad de `create` y `sla`, omisión de `--reference-time`, errores de `create`/`sla` con código 1 y errores de `triage`/`summary` con código 1; verificar que fallan antes de T020
+- [x] T019 [US3] Escribir primero en `tests/test_spec_003_lifecycle_sla.py` los BDD de US3 para paridad de `create` y `sla`, omisión de `--reference-time`, errores de `create`/`sla` con código 1 y errores de `triage`/`summary` con código 1; verificar que fallan antes de T020
 
 ### Implementation for User Story 3
 
-- [ ] T020 [US3] Implementar en `src/adapters/inbound/cli.py` los subcomandos `create` y `sla` invocables desde `CliRunner`, con opciones opcionales validadas en el servicio, `json.dumps(..., ensure_ascii=False)` y el orden de campos de `contracts/cli-lifecycle.md`; unificar los `typer.Exit` de `triage` y `summary` a código 1 sin cambiar payloads
-- [ ] T021 [P] [US3] Ajustar en `tests/test_spec_002_summary.py` la única aserción de código de salida de 2 a 1, conservando las comprobaciones de payload y reglas de `get_active_incidents_summary`
-- [ ] T022 [US3] Ejecutar `uv run pytest -v tests/test_spec_003_lifecycle_sla.py tests/test_spec_002_summary.py` y verificar campo por campo la paridad REST/CLI de `create` y `sla` descrita en `contracts/cli-lifecycle.md` y `contracts/http-lifecycle.md`
+- [x] T020 [US3] Implementar en `src/adapters/inbound/cli.py` los subcomandos `create` y `sla` invocables desde `CliRunner`, con opciones opcionales validadas en el servicio, `json.dumps(..., ensure_ascii=False)` y el orden de campos de `contracts/cli-lifecycle.md`; unificar los `typer.Exit` de `triage` y `summary` a código 1 sin cambiar payloads
+- [x] T021 [P] [US3] Ajustar en `tests/test_spec_002_summary.py` la única aserción de código de salida de 2 a 1, conservando las comprobaciones de payload y reglas de `get_active_incidents_summary`
+- [x] T022 [US3] Ejecutar `uv run pytest -v tests/test_spec_003_lifecycle_sla.py tests/test_spec_002_summary.py` y verificar campo por campo la paridad REST/CLI de `create` y `sla` descrita en `contracts/cli-lifecycle.md` y `contracts/http-lifecycle.md`
 
 **Checkpoint**: Las tres historias son independientes y la paridad REST/CLI está verificada
 
@@ -117,9 +117,9 @@ description: "Task list for feature implementation"
 
 **Purpose**: Compuertas de calidad y comprobación final de invariantes
 
-- [ ] T023 [P] Ejecutar `uv run ruff check src/` y corregir cualquier violación TID251/TID252 en `src/domain/models.py`, `src/domain/sla_calculator.py`, `src/application/services.py`, `src/adapters/inbound/api/app.py`, `src/adapters/inbound/api/schemas.py`, `src/adapters/inbound/cli.py` y `src/adapters/outbound/sqlite_repository.py`
-- [ ] T024 [P] Verificar en `pyproject.toml` y `src/incident_repository.py` que no se añadieron dependencias ni imports desde H003 al benchmark, y que `src/adapters/outbound/factory.py` sigue siendo el único selector de `DATABASE_URL`
-- [ ] T025 Ejecutar la validación completa de `specs/003-incident-lifecycle-sla/quickstart.md`: `uv run pytest -v`, `uv run ruff check src/`, `uv run python -m src.domain.sla_calculator` y `uv run python -m src.domain.triage_rules`, confirmando cero regresiones de H001/H002 y `RESULTADO: TODOS LOS CASOS PASAN`
+- [x] T023 [P] Ejecutar `uv run ruff check src/` y corregir cualquier violación TID251/TID252 en `src/domain/models.py`, `src/domain/sla_calculator.py`, `src/application/services.py`, `src/adapters/inbound/api/app.py`, `src/adapters/inbound/api/schemas.py`, `src/adapters/inbound/cli.py` y `src/adapters/outbound/sqlite_repository.py`
+- [x] T024 [P] Verificar en `pyproject.toml` y `src/incident_repository.py` que no se añadieron dependencias ni imports desde H003 al benchmark, y que `src/adapters/outbound/factory.py` sigue siendo el único selector de `DATABASE_URL`
+- [x] T025 Ejecutar la validación completa de `specs/003-incident-lifecycle-sla/quickstart.md`: `uv run pytest -v`, `uv run ruff check src/`, `uv run python -m src.domain.sla_calculator` y `uv run python -m src.domain.triage_rules`, confirmando cero regresiones de H001/H002 y `RESULTADO: TODOS LOS CASOS PASAN`
 
 ---
 
@@ -210,7 +210,7 @@ Los escenarios BDD `Given / When / Then` están en `spec.md:64-87` (US1), `spec.
 | Requisito | Tareas de implementación | Tareas de prueba / verificación |
 |---|---|---|
 | FR-001 | T010, T012, T020 | T013, T022 |
-| FR-002 | T010, T011 | T009 |
+| FR-002 | T004, T010, T011 | T009 |
 | FR-003 | T008, T010, T011 | T009 |
 | FR-004 | T010, T011 | T009 |
 | FR-005 | T010, T011 | T009 |
@@ -229,8 +229,6 @@ Los escenarios BDD `Given / When / Then` están en `spec.md:64-87` (US1), `spec.
 | FR-018 | T012, T017, T020 | T019, T021, T022 |
 | FR-019 | T011, T016, T020 | T022 |
 | FR-020 | T001, T013, T018, T021, T024, T025 | T013, T018, T021, T025 |
-| FR-021 | T008, T010, T011 | T009 |
-| FR-022 | T005, T010, T015, T017, T020 | T009, T014, T019 |
 | SC-001 | T011, T012 | T009, T013 |
 | SC-002 | T010 | T009, T013 |
 | SC-003 | T015 | T014, T018 |

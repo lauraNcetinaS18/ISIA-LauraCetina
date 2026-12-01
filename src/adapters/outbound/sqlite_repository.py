@@ -41,12 +41,21 @@ class SQLiteIncidentRepository(IncidentRepositoryPort):
                 CREATE TABLE IF NOT EXISTS incidents (
                     incident_id TEXT PRIMARY KEY,
                     title TEXT NOT NULL,
+                    raw_text TEXT,
                     component TEXT NOT NULL,
                     severity TEXT NOT NULL,
+                    recommended_team TEXT,
                     status TEXT NOT NULL,
                     created_at TEXT NOT NULL,
-                    resolved_at TEXT
+                    resolved_at TEXT,
+                    duplicate_group_key TEXT
                 )
+                """
+            )
+            self.conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_incidents_dup_key
+                ON incidents (duplicate_group_key, status)
                 """
             )
             self.conn.execute(
@@ -77,38 +86,44 @@ class SQLiteIncidentRepository(IncidentRepositoryPort):
         self, incident: Incident, duplicate_group_key: str | None = None
     ) -> None:
         """Inserta o actualiza un incidente y, si llega, su clave de duplicado."""
+        clave = duplicate_group_key if duplicate_group_key is not None else incident.duplicate_group_key
         with self.conn:
             self.conn.execute(
                 """
                 INSERT OR REPLACE INTO incidents
-                (incident_id, title, component, severity, status, created_at, resolved_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                (incident_id, title, raw_text, component, severity, recommended_team,
+                 status, created_at, resolved_at, duplicate_group_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     incident.incident_id,
                     incident.title,
+                    incident.raw_text,
                     incident.component,
                     incident.severity,
+                    incident.recommended_team,
                     incident.status,
                     incident.created_at.isoformat(),
                     incident.resolved_at.isoformat() if incident.resolved_at else None,
+                    clave,
                 ),
             )
-            if duplicate_group_key is not None:
+            if clave is not None:
                 self.conn.execute(
                     """
                     INSERT OR REPLACE INTO incident_duplicates
                     (incident_id, duplicate_group_key)
                     VALUES (?, ?)
                     """,
-                    (incident.incident_id, duplicate_group_key),
+                    (incident.incident_id, clave),
                 )
 
     def get_incident(self, incident_id: str) -> Incident | None:
         """Devuelve el incidente reconstruido o `None` si no existe."""
         fila = self.conn.execute(
             """
-            SELECT incident_id, title, component, severity, status, created_at, resolved_at
+            SELECT incident_id, title, raw_text, component, severity, recommended_team,
+                   status, created_at, resolved_at, duplicate_group_key
             FROM incidents WHERE incident_id = ?
             """,
             (incident_id,),
@@ -116,16 +131,15 @@ class SQLiteIncidentRepository(IncidentRepositoryPort):
         return self._fila_a_incidente(fila) if fila else None
 
     def find_open_duplicates(self, duplicate_group_key: str) -> list[Incident]:
-        """Devuelve los incidentes activos asociados a una clave de duplicado."""
+        """Devuelve los incidentes abiertos asociados a una clave de duplicado."""
         filas = self.conn.execute(
             """
-            SELECT i.incident_id, i.title, i.component, i.severity,
-                   i.status, i.created_at, i.resolved_at
-            FROM incident_duplicates AS d
-            INNER JOIN incidents AS i ON i.incident_id = d.incident_id
-            WHERE d.duplicate_group_key = ?
-              AND i.status IN ('OPEN', 'IN_PROGRESS')
-            ORDER BY i.created_at ASC, i.incident_id ASC
+            SELECT incident_id, title, raw_text, component, severity, recommended_team,
+                   status, created_at, resolved_at, duplicate_group_key
+            FROM incidents
+            WHERE duplicate_group_key = ?
+              AND status IN ('OPEN', 'IN_PROGRESS', 'ESCALATION_REQUIRED')
+            ORDER BY incident_id ASC
             """,
             (duplicate_group_key,),
         ).fetchall()
@@ -136,8 +150,9 @@ class SQLiteIncidentRepository(IncidentRepositoryPort):
     ) -> list[Incident]:
         """Lista activos con `JOIN`, filtro exacto opcional y orden determinista."""
         consulta = """
-            SELECT i.incident_id, i.title, i.component, i.severity,
-                   i.status, i.created_at, i.resolved_at
+            SELECT i.incident_id, i.title, i.raw_text, i.component, i.severity,
+                   i.recommended_team, i.status, i.created_at, i.resolved_at,
+                   i.duplicate_group_key
             FROM incidents AS i
             INNER JOIN sla_policies AS sp ON sp.severity = i.severity
             WHERE i.status IN ('OPEN', 'IN_PROGRESS')
@@ -172,4 +187,7 @@ class SQLiteIncidentRepository(IncidentRepositoryPort):
             resolved_at=(
                 datetime.fromisoformat(fila["resolved_at"]) if fila["resolved_at"] else None
             ),
+            raw_text=fila["raw_text"] or "",
+            recommended_team=fila["recommended_team"],
+            duplicate_group_key=fila["duplicate_group_key"],
         )

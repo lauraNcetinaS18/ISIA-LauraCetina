@@ -36,6 +36,13 @@ def get_sla_rule_for_severity(severity: SeverityLevel) -> SLARule:
     return SLA_POLICY_TABLE[severity]
 
 
+def normalize_naive_datetime(value: datetime, field_name: str = "marca de tiempo") -> datetime:
+    """Valida que una marca de tiempo sea naive y la devuelve sin transformarla."""
+    if value.tzinfo is not None or value.utcoffset() is not None:
+        raise ValueError(f"{field_name} debe ser naive (sin zona horaria)")
+    return value
+
+
 def _continuous_minutes_between(start: datetime, end: datetime) -> int:
     """Minutos de calendario continuo (24/7) entre dos marcas de tiempo."""
     return int((end - start).total_seconds() // 60)
@@ -83,15 +90,22 @@ def evaluate_sla_status(incident: Incident, reference_time: datetime) -> SLAEval
         SLAEvaluation con los minutos transcurridos, restantes y banderas de estado.
     """
     rule = get_sla_rule_for_severity(incident.severity)
-    end_time = incident.resolved_at or reference_time
+    created_at = normalize_naive_datetime(incident.created_at, "created_at")
+    resolved_at = (
+        normalize_naive_datetime(incident.resolved_at, "resolved_at")
+        if incident.resolved_at is not None
+        else None
+    )
+    reference_time = normalize_naive_datetime(reference_time, "reference_time")
+    end_time = resolved_at or reference_time
 
-    if end_time < incident.created_at:
+    if end_time < created_at:
         raise ValueError("El tiempo de referencia no puede ser anterior a la creación.")
 
     if rule.operates_24x7:
-        elapsed_minutes = _continuous_minutes_between(incident.created_at, end_time)
+        elapsed_minutes = _continuous_minutes_between(created_at, end_time)
     else:
-        elapsed_minutes = business_minutes_between(incident.created_at, end_time)
+        elapsed_minutes = business_minutes_between(created_at, end_time)
 
     remaining_minutes = rule.max_resolution_minutes - elapsed_minutes
     is_breached = elapsed_minutes > rule.max_resolution_minutes

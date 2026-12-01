@@ -17,10 +17,13 @@
 | `created_at` | `datetime` | Provisto o instante actual | Naive, hora local del servidor; aware se rechaza. |
 | `resolved_at` | `Optional[datetime]` | Existente | Naive; no se modifica en H003. |
 | `duplicate_group_key` | `Optional[str]` nuevo | `TriageResult` | `<component>:<symptom_category>`, comparación exacta; `None` en filas antiguas. |
-| `raw_text` | `str` (persistido) | Obligatorio | No vacío ni solo espacios; se conserva tal como llega. |
+| `raw_text` | `str` nuevo | Provisto | No vacío ni solo espacios; se conserva tal como llega. Default `""` en filas legacy/H002. |
 
-Los dos campos nuevos se declaran con `field(default=None, compare=False)` para preservar la
-igualdad de `Incident` verificada por H002. No participan en el cálculo de SLA ni de triaje.
+Los tres campos nuevos se añaden después de `resolved_at` y se declaran con `compare=False` para
+preservar la igualdad y las construcciones posicionales de `Incident` verificadas por H002:
+`raw_text` usa `field(default="", compare=False)`; `recommended_team` y `duplicate_group_key` usan
+`field(default=None, compare=False)`. No participan en el cálculo de SLA ni de triaje; el servicio
+exige `raw_text` no vacío únicamente en altas nuevas.
 
 ### `SLAEvaluation` (`src/domain/models.py`, sin cambios)
 
@@ -81,14 +84,25 @@ orden de campos en REST y CLI.
 
 ## Contrato del repositorio (`src/application/ports.py`)
 
-La interfaz existente se conserva; cambia el comportamiento documentado de un método:
+La interfaz existente se conserva; cambian el comportamiento documentado y la proyección de varios
+métodos:
 
-- `save_incident(incident, duplicate_group_key=None)`: persiste los campos ampliados.
-- `get_incident(incident_id)`: reconstruye `Incident` con los campos ampliados o devuelve `None`.
-- `find_open_duplicates(duplicate_group_key)`: devuelve los incidentes OPEN, IN_PROGRESS y
-  ESCALATION_REQUIRED con esa clave exacta, ordenados por `incident_id`.
-- `list_active_incidents(component_filter=None)`: **sin cambios**, solo OPEN e IN_PROGRESS.
+- `save_incident(incident, duplicate_group_key=None)`: persiste `Incident.raw_text`,
+  `Incident.recommended_team` y `duplicate_group_key` en `incidents`; mantiene
+  `incident_duplicates` sincronizada solo por compatibilidad con H002.
+- `get_incident(incident_id)`: reconstruye `Incident` con los campos ampliados o devuelve `None`;
+  un `raw_text` NULL legacy se reconstruye como `""`.
+- `find_open_duplicates(duplicate_group_key)`: lee `incidents.duplicate_group_key` apoyándose en
+  `idx_incidents_dup_key` y devuelve los incidentes OPEN, IN_PROGRESS y ESCALATION_REQUIRED con
+  esa clave exacta, ordenados por `incident_id` ascendente.
+- `list_active_incidents(component_filter=None)`: **comportamiento sin cambios**, solo OPEN e
+  IN_PROGRESS; se amplía su proyección SELECT para reconstruir los campos nuevos sin alterar el
+  resumen de H002.
 - `check_health()`: sin cambios.
+
+La fuente de verdad para detectar duplicados es `incidents.duplicate_group_key`;
+`incident_duplicates` se conserva únicamente por compatibilidad con H002 y no se usa como fuente
+alterna en H003.
 
 ## Esquema SQLite (`src/adapters/outbound/sqlite_repository.py`)
 
@@ -111,4 +125,5 @@ CREATE INDEX IF NOT EXISTS idx_incidents_dup_key
 ```
 
 `incident_duplicates` y `sla_policies` permanecen intactas. Las fechas se guardan en ISO 8601 y se
-reconstruyen con `datetime.fromisoformat`, conservando el contrato de H002.
+reconstruyen con `datetime.fromisoformat`, conservando el contrato de H002. Al reconstruir,
+`raw_text NULL` se convierte en `""`; las altas nuevas siempre escriben un valor no vacío.

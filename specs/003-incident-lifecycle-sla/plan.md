@@ -11,10 +11,13 @@ hitos 001 y 002. `IncidentService` incorpora `create_incident` y `evaluate_incid
 únicos casos de uso: el primero clasifica con `classify_incident_report`, detecta duplicados por
 `duplicate_group_key` entre los estados OPEN/IN_PROGRESS/ESCALATION_REQUIRED y persiste el nuevo
 incidente; el segundo recupera la entidad y delega el cálculo en `evaluate_sla_status`. El dominio
-se enriquece con dos campos opcionales en `Incident` y con una normalización de marcas temporales
-que, según la decisión P2 aprobada, rechaza toda marca aware y conserva sin cambios el
-comportamiento naive ya verificado. El adaptador SQLite añade columnas y el índice
-`idx_incidents_dup_key`; REST y CLI exponen los mismos casos de uso y la misma estructura JSON.
+se enriquece con `Incident.raw_text` (obligatorio en altas nuevas, default vacío para
+compatibilidad con H002) y con dos campos opcionales (`recommended_team`, `duplicate_group_key`),
+todos con `compare=False`, además de una normalización de marcas temporales que, según la decisión
+P2 aprobada, rechaza toda marca aware y conserva sin cambios el comportamiento naive ya
+verificado. El adaptador SQLite añade columnas y el índice `idx_incidents_dup_key`, y adapta
+`save_incident`/`find_open_duplicates` para persistir la clave en `incidents` y consultar por ella;
+REST y CLI exponen los mismos casos de uso y la misma estructura JSON.
 El código de salida CLI 1 adoptado por Q1 quedó formalizado en la enmienda constitucional 2.0.0,
 por lo que no hay violación pendiente.
 
@@ -48,7 +51,7 @@ frameworks; inbound sin `sqlite3`, sin repositorio legado y sin reglas de negoci
 `IncidentService` para ambos canales; mapeo de errores 422/404 en REST y código 1 en CLI según la
 decisión aprobada; sin ORM; código, docstrings y salidas en español
 
-**Scale/Scope**: 22 requisitos funcionales, 18 escenarios de aceptación, 2 canales inbound, 1
+**Scale/Scope**: 20 requisitos funcionales, 18 escenarios de aceptación, 2 canales inbound, 1
 adaptador outbound SQLite, esquema ampliado sin migraciones disruptivas; alcance limitado a
 creación y consulta de SLA
 
@@ -58,7 +61,7 @@ creación y consulta de SLA
 
 | Requisito constitucional | Evaluación | Evidencia en el diseño |
 |---|---|---|
-| I. Núcleo determinista único en `src/domain/` | PASS | La clasificación sigue en `triage_rules.py` y el SLA en `sla_calculator.py`; la normalización de marcas se añade en el dominio y no cambia resultados naive; los dos campos nuevos de `Incident` son opcionales y `compare=False` para no alterar igualdades de H002. |
+| I. Núcleo determinista único en `src/domain/` | PASS | La clasificación sigue en `triage_rules.py` y el SLA en `sla_calculator.py`; la normalización de marcas se añade en el dominio y no cambia resultados naive; los tres campos nuevos de `Incident` usan `compare=False` para no alterar igualdades de H002 (`raw_text` con default `""` y los otros dos con `None`). |
 | I. Reglas de severidad/equipo/duplicados no se reimplementan | PASS | `create_incident` llama a `classify_incident_report` y compara la clave devuelta con igualdad exacta; REST y CLI solo serializan. |
 | II. Aplicación sin frameworks ni persistencia concreta | PASS | `IncidentService` importa solo dominio, `IncidentRepositoryPort` y módulos stdlib (`re`, `secrets`); la inyección llega desde `factory.py`. |
 | II. Inbound delega en `IncidentService` | PASS | Los cuatro handlers/callbacks nuevos construyen el servicio con la factory y no contienen reglas de triaje, equipo, duplicados ni SLA. |
@@ -94,7 +97,7 @@ specs/003-incident-lifecycle-sla/
 ```text
 src/
 ├── domain/
-│   ├── models.py                      # MODIFICADO: Incident + recommended_team, duplicate_group_key
+│   ├── models.py                      # MODIFICADO: Incident + raw_text, recommended_team, duplicate_group_key
 │   ├── triage_rules.py                # existente, sin cambios
 │   ├── sla_calculator.py              # MODIFICADO: normalización de marcas naive/aware
 │   └── ruff.toml                      # existente, sin cambios
@@ -111,7 +114,7 @@ src/
     │   └── ruff.toml                  # existente, sin cambios
     └── outbound/
         ├── factory.py                 # existente, sin cambios
-        └── sqlite_repository.py       # MODIFICADO: columnas, índice idx_incidents_dup_key, consulta de duplicados
+        └── sqlite_repository.py       # MODIFICADO: columnas, índice idx_incidents_dup_key, escritura de campos ampliados y consulta de duplicados
 
 tests/
 ├── conftest.py                        # existente; se reutilizan client/cli_runner

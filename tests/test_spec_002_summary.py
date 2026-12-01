@@ -361,7 +361,7 @@ def test_bdd_resumen_reference_time_invalido(
         ["summary", "--reference-time", "no-es-iso"],
     )
 
-    assert resultado.exit_code == 2
+    assert resultado.exit_code == 1
     assert "Error:" in resultado.output
 
     repository.close()

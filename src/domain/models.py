@@ -1,6 +1,6 @@
 """Entidades de dominio y tipos de datos para IncidentOps."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Optional
 
@@ -30,6 +30,9 @@ class Incident:
     status: IncidentStatus
     created_at: datetime
     resolved_at: Optional[datetime] = None
+    raw_text: str = field(default="", compare=False)
+    recommended_team: Optional[TeamName] = field(default=None, compare=False)
+    duplicate_group_key: Optional[str] = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)

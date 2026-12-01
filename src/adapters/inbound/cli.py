@@ -6,7 +6,11 @@ from datetime import datetime
 import typer
 
 from src.adapters.outbound.factory import get_incident_repository
-from src.application.services import IncidentService, ValidationError
+from src.application.services import (
+    IncidentNotFoundError,
+    IncidentService,
+    ValidationError,
+)
 
 app = typer.Typer()
 
@@ -27,7 +31,7 @@ def triage(
         result = service.triage_incident(incident_id, raw_text)
     except ValidationError as exc:
         typer.echo(f"Error: {exc}", err=True)
-        raise typer.Exit(code=2) from exc
+        raise typer.Exit(code=1) from exc
     payload = {
         "incident_id": result.incident_id,
         "severity": result.severity,
@@ -51,14 +55,64 @@ def summary(
             momento = datetime.fromisoformat(reference_time)
         except ValueError as exc:
             typer.echo("Error: reference_time no es ISO 8601 válido", err=True)
-            raise typer.Exit(code=2) from exc
+            raise typer.Exit(code=1) from exc
 
     service = IncidentService(get_incident_repository())
     try:
         resultado = service.get_active_incidents_summary(component, momento)
     except (ValidationError, ValueError) as exc:
         typer.echo(f"Error: {exc}", err=True)
-        raise typer.Exit(code=2) from exc
+        raise typer.Exit(code=1) from exc
+    typer.echo(json.dumps(resultado, ensure_ascii=False))
+
+
+@app.command("create")
+def create(
+    title: str | None = typer.Option(None, "--title"),
+    raw_text: str | None = typer.Option(None, "--raw-text"),
+    incident_id: str | None = typer.Option(None, "--incident-id"),
+    created_at: str | None = typer.Option(None, "--created-at"),
+    status: str | None = typer.Option(None, "--status"),
+) -> None:
+    """Crea un incidente desde terminal y emite JSON."""
+    service = IncidentService(get_incident_repository())
+    try:
+        momento = (
+            datetime.fromisoformat(created_at) if created_at is not None else None
+        )
+        resultado = service.create_incident(
+            title=title,
+            raw_text=raw_text,
+            incident_id=incident_id,
+            created_at=momento,
+            status=status,
+        )
+    except (ValidationError, ValueError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    typer.echo(json.dumps(resultado, ensure_ascii=False))
+
+
+@app.command("sla")
+def sla(
+    incident_id: str = typer.Option(..., "--incident-id"),
+    reference_time: str | None = typer.Option(None, "--reference-time"),
+) -> None:
+    """Evalúa el SLA de un incidente y emite JSON."""
+    momento = None
+    if reference_time is not None:
+        try:
+            momento = datetime.fromisoformat(reference_time)
+        except ValueError as exc:
+            typer.echo("Error: reference_time no es ISO 8601 válido", err=True)
+            raise typer.Exit(code=1) from exc
+
+    service = IncidentService(get_incident_repository())
+    try:
+        resultado = service.evaluate_incident_sla(incident_id, momento)
+    except (IncidentNotFoundError, ValidationError, ValueError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
     typer.echo(json.dumps(resultado, ensure_ascii=False))
 
 

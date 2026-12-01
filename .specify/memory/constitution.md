@@ -1,20 +1,22 @@
 <!--
 Sync Impact Report
-- Validación 2026-11-23: los tres principios solicitados ya están formalizados y son conformes
-  con `docs/constitution.md` y `docs/adr/003-arquitectura-hexagonal.md`.
-- Enmienda 2026-11-24 (Q1, feature 003): el principio II pasa a fijar el código de salida CLI 1
-  en errores de validación de todos los subcomandos, manteniendo HTTP 422. Motivación: paridad
-  REST/CLI y aclaración aprobada en la sesión de 2026-11-24. Impacto: cambia el contrato CLI de
-  H001/H002 y sus aserciones de exit code; no cambia payloads ni reglas de dominio.
-- Cambio de versión: 1.0.0 → 2.0.0.
-- Principios modificados: II. Arquitectura Hexagonal estricta (mapeo de errores CLI).
-- Secciones agregadas: ninguna en esta revisión.
+- Versión: 2.0.0 → 2.1.0 (MINOR: ampliación material de restricciones técnicas y de la
+  frontera de persistencia; no elimina ni redefine de forma incompatible principios vigentes).
+- ADR habilitante: `docs/adr/004-persistencia-postgresql-y-runtime-contenedores.md`, que
+  reemplaza parcialmente la restricción de ADR-001 «solo sqlite3 sin dependencias externas».
+- Principios modificados:
+  - II. Arquitectura Hexagonal estricta: el adaptador outbound deja de ser exclusivamente
+    SQLite3; se admiten SQLite3 y PostgreSQL seleccionados por `DATABASE_URL`, ambos
+    implementando `IncidentRepositoryPort`.
+  - III. Gobernanza técnica y calidad: se admite `psycopg[binary]` como driver PostgreSQL y la
+    persistencia dual sin ORM con SQL parametrizado; se mantienen BDD y compuertas de calidad.
+- Principios sin cambios: I. Núcleo determinista único en `src/domain/`.
+- Secciones modificadas: Restricciones técnicas (motores admitidos, contenedores y timestamps
+  ISO 8601 en `TEXT`); Flujo de desarrollo (compuerta de contrato de adaptadores y cambio del
+  conjunto de motores permitidos).
+- Secciones agregadas: ninguna.
 - Secciones eliminadas: ninguna.
-- TODOs de seguimiento:
-  - Declarar la configuración de Ruff que haga cumplir las fronteras arquitectónicas; el paquete
-    ya está en el grupo `dev` de `pyproject.toml`, pero no hay reglas de lint configuradas
-    (fuera del alcance de este archivo).
-  - Ubicar o redactar el ADR-001 citado para la decisión SQLite3; no está en `docs/adr/`.
+- Placeholders diferidos: ninguno.
 -->
 
 # Constitución de IncidentOps
@@ -39,10 +41,11 @@ Esta constitución define las reglas técnicas no negociables de IncidentOps. `A
 
 La topología aceptada en ADR-003 es obligatoria: las dependencias apuntan hacia el dominio y ninguna flecha sale de él.
 
-- `src/domain/` NO DEBE importar FastAPI, Pydantic, Typer, `sqlite3` ni adaptadores; solo lo indispensable de la biblioteca estándar para reglas puras (`dataclasses`, `typing`, `datetime`).
+- `src/domain/` NO DEBE importar FastAPI, Pydantic, Typer, `sqlite3`, `psycopg` ni adaptadores; solo lo indispensable de la biblioteca estándar para reglas puras (`dataclasses`, `typing`, `datetime`).
 - `src/application/` contiene `ports.py` con puertos `typing.Protocol` y `services.py` con `IncidentService`, único orquestador de casos de uso.
 - `src/adapters/inbound/` aloja FastAPI y Typer como adaptadores delgados que validan, serializan y delegan en `IncidentService`; la estructura DEBE admitir un futuro adaptador MCP sin duplicar lógica ni modificar el servicio. Los errores de validación se mapean a HTTP 422 en REST y a código de salida 1 en CLI, en todos los subcomandos; el mensaje de error va a `stderr`.
-- `src/adapters/outbound/` implementa los puertos de aplicación y se selecciona mediante `DATABASE_URL`. El motor inicial es SQLite3 de la biblioteca estándar; sustituirlo exige un ADR específico aprobado previamente.
+- `src/adapters/outbound/` implementa los puertos de aplicación y se selecciona mediante `DATABASE_URL`. Los adaptadores admitidos son SQLite3 de la biblioteca estándar y PostgreSQL mediante `psycopg[binary]`, conforme a ADR-004. Añadir o cambiar el conjunto de motores admitidos exige un ADR específico aprobado previamente.
+- Los adaptadores de persistencia (SQLite y PostgreSQL) DEBEN implementar `IncidentRepositoryPort` y preservar el mismo contrato observable consumido por `IncidentService`. El SQL DEBE ser parametrizado, permanecer confinado a los adaptadores y no usar ORM.
 
 **Rationale:** La frontera alrededor del dominio, y no alrededor de un framework o motor, permite añadir interfaces y cambiar de persistencia sin reescribir reglas de negocio.
 
@@ -52,7 +55,7 @@ El stack y las compuertas de calidad quedan fijados; cualquier desviación requi
 
 - Python >=3.10 gestionado con `uv`: dependencias y ejecución se resuelven con `uv sync`/`uv run`. Ningún comando del proyecto se ejecuta fuera de `uv run`.
 - REST con FastAPI y Pydantic v2; CLI con Typer. Estos frameworks quedan fuera de `src/domain/` y no redefinen reglas de negocio.
-- Persistencia con `sqlite3` de la stdlib, sin ORMs pesados, conforme a ADR-001. Cualquier cambio de motor de base de datos exige un ADR específico previo.
+- Persistencia dual conforme a ADR-004: SQLite3 de la stdlib para desarrollo local y pruebas, y PostgreSQL mediante `psycopg[binary]` para producción. Sin ORM; el SQL parametrizado se escribe en los adaptadores. Esta decisión reemplaza parcialmente la restricción de ADR-001 «solo sqlite3 sin dependencias externas»; el resto de ADR-001 permanece vigente. Un tercer motor o un cambio de este conjunto exige un ADR previo.
 - Cada comportamiento se especifica en BDD (`Given / When / Then`) y cada criterio de aceptación DEBE tener una prueba automatizada. Las fronteras arquitectónicas DEBEN validarse con `uv run ruff check src/`.
 - Las pruebas BDD son obligatorias y se ejecutan con `uv run pytest -v`; toda nueva regla de dominio entra primero con su escenario BDD y su prueba.
 
@@ -60,9 +63,12 @@ El stack y las compuertas de calidad quedan fijados; cualquier desviación requi
 
 ## Restricciones técnicas
 
-- Lenguaje y entorno: Python >=3.10; `uv` es el único gestor de dependencias y ejecutor. Dependencias de ejecución: `tiktoken`, `fastapi`, `uvicorn`, `pydantic>=2`, `typer`. Dependencias de desarrollo: `pytest`, `httpx` y Ruff.
+- Lenguaje y entorno: Python >=3.10; `uv` es el único gestor de dependencias y ejecutor. Dependencias de ejecución: `tiktoken`, `fastapi`, `uvicorn`, `pydantic>=2`, `typer`, `psycopg[binary]`. Dependencias de desarrollo: `pytest`, `httpx` y Ruff.
 - `src/domain/` depende únicamente de la biblioteca estándar; `src/application/` define puertos sin conocer frameworks; los adaptadores inbound y outbound son los únicos que pueden importarlos.
-- `DATABASE_URL` selecciona el adaptador outbound activo. Mientras no se apruebe otro motor, el único valor operativo es SQLite3 de la stdlib y las consultas, incluido el escaneo completo y el patrón N+1, permanecen confinadas al adaptador outbound.
+- `DATABASE_URL` selecciona el adaptador outbound activo: `sqlite:///` para SQLite3 de la stdlib (desarrollo local y pruebas) y `postgresql://` para PostgreSQL mediante `psycopg[binary]` (producción). No se admite un tercer motor sin ADR previo. Las consultas, incluido el escaneo completo y el patrón N+1, permanecen confinadas al adaptador outbound y usan SQL parametrizado, sin ORM.
+- Los adaptadores SQLite y PostgreSQL DEBEN respetar `IncidentRepositoryPort`; el dominio y la aplicación NO DEBEN importar `sqlite3`, `psycopg` ni tipos de driver.
+- Las marcas de tiempo se almacenan como ISO 8601 en `TEXT` en ambos motores para preservar la paridad temporal; la conversión a `datetime` ocurre en el adaptador y el cálculo de SLA permanece en `src/domain/`, nunca en funciones de base de datos.
+- El runtime de producción se ejecuta con Docker Compose y dos servicios, `api` y `db`; `db` usa `postgres:16-alpine`. La API DEBE exponer un chequeo de salud de conectividad real contra el motor activo; que el proceso esté vivo por sí solo no satisface el chequeo.
 - Un futuro adaptador MCP DEBE traducir sus solicitudes a `IncidentService` y reutilizar las entidades del dominio; no introduce reglas de severidad, equipo o duplicados propias.
 - Código, docstrings y salida de consola se escriben en español. `AGENTS.md` conserva los comandos operativos vigentes y `docs/adr/` las decisiones puntuales.
 
@@ -70,9 +76,9 @@ El stack y las compuertas de calidad quedan fijados; cualquier desviación requi
 
 - Toda historia DEBE partir de una especificación BDD con criterios de aceptación (`Given / When / Then`) y sus pruebas correspondientes antes de la implementación de la regla.
 - Todo cambio DEBE pasar `uv run pytest -v` y `uv run ruff check src/` sin errores. La verificación determinista del dominio incluye `uv run python -m src.domain.sla_calculator` y `uv run python -m src.domain.triage_rules`.
-- La revisión DEBE comprobar que las reglas siguen solo en `src/domain/`, que los adaptadores delegan en `IncidentService` y que no se agregó dependencia de framework ni de motor en el núcleo.
+- La revisión DEBE comprobar que las reglas siguen solo en `src/domain/`, que los adaptadores delegan en `IncidentService`, que los adaptadores SQLite y PostgreSQL respetan `IncidentRepositoryPort`, usan SQL parametrizado sin ORM y no filtran drivers al núcleo, y que no se agregó dependencia de framework ni de motor en el núcleo.
 - La complejidad adicional (capas, mapeos, indirección) DEBE estar justificada por el cumplimiento de estos principios; las refactorizaciones NO DEBEN alterar resultados deterministas ya cubiertos.
-- Un cambio de motor de base de datos, de framework estructural o de una regla de dominio aprobada DEBE proponerse primero como ADR y aprobarse antes de implementarse.
+- Un cambio del conjunto de motores admitidos (más allá de SQLite3 y PostgreSQL), de framework estructural o de una regla de dominio aprobada DEBE proponerse primero como ADR y aprobarse antes de implementarse.
 
 ## Governance
 
@@ -82,4 +88,4 @@ El versionado sigue Semantic Versioning: MAJOR para eliminación o redefinición
 
 El cumplimiento se revisa en cada pull request con las compuertas descritas; el incumplimiento DEBE corregirse antes de fusionar. Las excepciones temporales DEBEN registrarse con alcance y fecha de expiración en el registro de decisiones.
 
-**Version**: 2.0.0 | **Ratified**: 2026-11-23 | **Last Amended**: 2026-11-24
+**Version**: 2.1.0 | **Ratified**: 2026-11-23 | **Last Amended**: 2026-12-01

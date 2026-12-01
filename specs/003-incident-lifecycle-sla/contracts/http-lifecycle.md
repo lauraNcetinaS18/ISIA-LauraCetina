@@ -78,5 +78,5 @@ Las rutas y payloads existentes de H001 (`POST /v1/triage`) y H002
 
 ## Trazabilidad
 
-FR-001, FR-002, FR-003, FR-004, FR-005, FR-007, FR-014, FR-016, FR-017, FR-018, FR-019, FR-021,
-FR-022 y escenarios BDD 1–6 de US1 y 1–6 de US2.
+FR-001, FR-002, FR-003, FR-004, FR-005, FR-007, FR-014, FR-016, FR-017, FR-018, FR-019
+y escenarios BDD 1–6 de US1 y 1–6 de US2.

@@ -1,14 +1,23 @@
 """Adaptador REST para el triaje y el resumen de incidentes."""
 
+from datetime import datetime
+
 from fastapi import FastAPI, HTTPException, status
 
 from src.adapters.inbound.api.schemas import (
     ActiveIncidentsSummaryResponse,
+    CreateIncidentRequest,
+    IncidentCreatedResponse,
+    SLAEvaluationResponse,
     TriageRequest,
     TriageResponse,
 )
 from src.adapters.outbound.factory import get_incident_repository
-from src.application.services import IncidentService, ValidationError
+from src.application.services import (
+    IncidentNotFoundError,
+    IncidentService,
+    ValidationError,
+)
 
 
 def create_app() -> FastAPI:
@@ -33,6 +42,57 @@ def create_app() -> FastAPI:
             rationale=result.rationale,
             duplicate_group_key=result.duplicate_group_key,
         )
+
+    @app.post(
+        "/api/v1/incidents",
+        response_model=IncidentCreatedResponse,
+        status_code=status.HTTP_201_CREATED,
+    )
+    def crear_incidente(request: CreateIncidentRequest) -> IncidentCreatedResponse:
+        try:
+            resultado = service.create_incident(
+                title=request.title,
+                raw_text=request.raw_text,
+                incident_id=request.incident_id,
+                created_at=request.created_at,
+                status=request.status,
+            )
+        except (ValidationError, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+        return IncidentCreatedResponse(**resultado)
+
+    @app.get(
+        "/api/v1/incidents/{incident_id}/sla",
+        response_model=SLAEvaluationResponse,
+    )
+    def evaluar_sla(
+        incident_id: str, reference_time: str | None = None
+    ) -> SLAEvaluationResponse:
+        momento = None
+        if reference_time is not None:
+            try:
+                momento = datetime.fromisoformat(reference_time)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="reference_time no es una marca ISO 8601 válida",
+                ) from exc
+        try:
+            resultado = service.evaluate_incident_sla(incident_id, momento)
+        except IncidentNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=str(exc),
+            ) from exc
+        except (ValidationError, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+        return SLAEvaluationResponse(**resultado)
 
     @app.get("/api/v1/incidents/summary", response_model=ActiveIncidentsSummaryResponse)
     def resumen_activos(component: str | None = None) -> ActiveIncidentsSummaryResponse:

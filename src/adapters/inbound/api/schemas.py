@@ -1,5 +1,7 @@
 """Esquemas Pydantic del adaptador REST."""
 
+from datetime import datetime
+
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from src.domain.models import IncidentStatus, SeverityLevel, TeamName
@@ -24,6 +26,45 @@ class TriageResponse(BaseModel):
     recommended_team: TeamName
     rationale: str
     duplicate_group_key: str
+
+
+class CreateIncidentRequest(BaseModel):
+    title: str = Field(min_length=1)
+    raw_text: str = Field(min_length=1)
+    incident_id: str | None = Field(default=None, pattern=r"^INC-[0-9a-f]{8}$")
+    created_at: datetime | None = None
+    status: IncidentStatus = "OPEN"
+
+    @field_validator("title", "raw_text")
+    @classmethod
+    def no_vacio(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("El campo no puede contener solo espacios en blanco")
+        return value
+
+
+class IncidentCreatedResponse(BaseModel):
+    incident_id: str
+    title: str
+    component: str
+    severity: SeverityLevel
+    recommended_team: TeamName
+    rationale: str
+    duplicate_group_key: str
+    status: IncidentStatus
+    created_at: datetime
+    is_duplicate: bool
+    duplicate_of: list[str]
+
+
+class SLAEvaluationResponse(BaseModel):
+    incident_id: str
+    severity: SeverityLevel
+    elapsed_minutes: int = Field(ge=0)
+    allowed_minutes: int = Field(gt=0)
+    remaining_minutes: int
+    is_breached: bool
+    requires_escalation: bool
 
 
 class ActiveIncidentItem(BaseModel):

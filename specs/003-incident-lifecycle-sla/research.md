@@ -35,17 +35,20 @@
 
 ## R3 — Extensión de `Incident`
 
-- **Decision**: Añadir `recommended_team: Optional[TeamName] = None` y
-  `duplicate_group_key: Optional[str] = None` al final de `Incident` usando
+- **Decision**: Añadir al final de `Incident`, después de `resolved_at`, `raw_text: str = ""`
+  con `dataclasses.field(default="", compare=False)`, `recommended_team: Optional[TeamName] = None`
+  y `duplicate_group_key: Optional[str] = None` con
   `dataclasses.field(default=None, compare=False)`, y ampliar la reconstrucción del repositorio
-  para poblarlos.
-- **Rationale**: Los campos son metadatos de clasificación, no entradas de las reglas de SLA ni de
-  triaje; `compare=False` preserva la igualdad observada por las pruebas de H002, que construyen
-  incidentes sin estos campos y comparan con `get_incident`. `TeamName` ya existe en el dominio.
+  para poblarlos (un `raw_text` NULL legacy se reconstruye como `""`).
+- **Rationale**: `raw_text` es obligatorio en altas nuevas pero su default vacío y `compare=False`
+  preservan las construcciones posicionales y la igualdad observada por las pruebas de H002; los
+  otros dos campos son metadatos de clasificación, no entradas de las reglas de SLA ni de triaje.
+  `TeamName` ya existe en el dominio.
 - **Alternatives considered**: (a) campos con comparación normal — descartado por romper la
   igualdad de H002; (b) un dataclass separado — descartado porque añade indirección sin beneficio
-  y la spec pide extender `Incident`; (c) guardar los metadatos solo en el DTO — descartado porque
-  el repositorio debe reconstruir la entidad completa.
+  y la spec pide extender `Incident`; (c) pasar `raw_text` solo como parámetro de `save_incident`
+  — descartado porque cambiaría la firma del puerto que H002 verifica; (d) guardar los metadatos
+  solo en el DTO — descartado porque el repositorio debe reconstruir la entidad completa.
 
 ## R4 — Detección de duplicados
 
