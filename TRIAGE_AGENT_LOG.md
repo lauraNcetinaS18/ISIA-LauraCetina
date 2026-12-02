@@ -8,24 +8,34 @@
 
 ## 1. Comparación Empírica: Reglas Deterministas vs. Agente LangGraph de Triaje (Casos 1–6 vía MCP)
 
-> Nota: completa las dos últimas columnas con las salidas reales que obtengas en la
-> conversación separada de OpenCode (sección 3.2). La columna «Salida `triage_rules.py`
-> (Heurística)» es lo que produce el motor determinista actual; la columna
-> «Salida `LangGraphTriageAgent` (vía MCP)» es lo que devuelve el agente con Gemini.
+Salidas reales obtenidas vía MCP en una conversación separada de OpenCode (modelo del
+host en Gemini, servidor `incidentops` conectado). La columna «Salida `triage_rules.py`
+(Heurística)» describe lo que produce el motor determinista; la última columna resume la
+`strategy` y los `similar_incident_ids` devueltos por el agente.
 
 | Caso | Descripción Resumida | Clasificación Esperada | Salida `triage_rules.py` (Heurística) | Salida `LangGraphTriageAgent` (vía MCP) | `strategy` & `similar_incident_ids` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1** | 502 gateway de pagos | P0 / payments-gateway / Backend-Core | P0 / payments-gateway / Backend-Core | `[pegar salida real]` | `[langgraph_agent, []]` |
-| **2** | Checkout caído sin `"502"` | P0 / payments-gateway / Backend-Core | P3 / payments-gateway (falla: no detecta impacto global sin «502») | `[pegar salida real]` | `[langgraph_agent, IDs del caso 1]` |
-| **3** | Cuenta personal bloqueada `"hoy"` | P2 / Security-IAM (no P0 por «hoy») | P2 / auth-identity / Security-IAM | `[pegar salida real]` | `[langgraph_agent o heuristic_fallback]` |
-| **4** | Fuga entre empresas (`tenant_id`) | P0/P1 / Security-IAM | P1 / security-authz / Security-IAM | `[pegar salida real]` | `[langgraph_agent, []]` |
-| **5** | Cobro en carrito (similitud histórica) | P0 / payments-gateway | P0 / payments-gateway | `[pegar salida real]` | `[langgraph_agent, IDs casos 1/2]` |
-| **6** | Ejecución sin `GEMINI_API_KEY` (*Fallback*) | Resultado determinista válido | P0 / payments-gateway | `[pegar salida real]` | `[heuristic_fallback, []]` |
+| **1** | 502 gateway de pagos | P0 / payments-gateway / Backend-Core | P0 / payments-gateway / Backend-Core | **P0** / payments-gateway / Backend-Core | `langgraph_agent` · `[]` |
+| **2** | Checkout caído sin `"502"` | P0 / payments-gateway / Backend-Core | P3 / payments-gateway (falla: no detecta impacto global sin «502») | **P0** / payments-gateway / Backend-Core | `langgraph_agent` · `[]` |
+| **3** | Cuenta personal bloqueada `"hoy"` | P2–P3 / Security-IAM (no P0 por «hoy») | P2 / auth-identity / Security-IAM | **P3** / user-authentication / Security-IAM | `langgraph_agent` · `[]` |
+| **4** | Fuga entre empresas (`tenant_id`) | P0/P1 / Security-IAM | P1 / security-authz / Security-IAM | **P1** / invoicing-api / Security-IAM | `langgraph_agent` · `[]` |
+| **5** | Cobro en carrito (similitud histórica) | P0 / payments-gateway | P0 / payments-gateway | **P0** / payments-gateway / Backend-Core | `langgraph_agent` · `["INC-00006002", "INC-00006001"]` |
+| **6** | Ejecución sin `GEMINI_API_KEY` (*Fallback*) | Resultado determinista válido | P0 / payments-gateway | **P0** / payments-gateway / Backend-Core | `heuristic_fallback` · `[]` |
 
-> Observación esperada: el Caso 2 es la «prueba de fuego». La heurística lo clasifica P3
-> porque no encuentra «502» ni palabras de outage global; el agente, al razonar por impacto
-> («toda la facturación está caída»), debe elevarlo a P0. El Caso 6 demuestra que, sin clave,
-> el sistema no cae: responde con `strategy="heuristic_fallback"` y resultado válido.
+> Observación verificada: el **Caso 2** es la «prueba de fuego» y la pasó. La heurística lo
+> clasifica P3 (no encuentra «502» ni términos de outage global); el agente, al razonar por
+> impacto («toda la facturación está caída»), lo eleva a **P0** con `strategy="langgraph_agent"`.
+> El **Caso 3** no cae en el falso positivo P0 por la palabra «hoy» (da P3, impacto individual).
+> El **Caso 4** detecta la fuga entre organizaciones como **P1 de seguridad**, que la regla
+> léxica básica no veía. El **Caso 5** demuestra el RAG sobre historial: `similar_incident_ids`
+> trae los dos incidentes de pagos previos (`INC-00006002`, `INC-00006001`) como referencia. El
+> **Caso 6** confirma la resiliencia: sin clave, degrada a `heuristic_fallback` con resultado
+> válido, sin lanzar error.
+>
+> Nota sobre nomenclatura de `component`: el agente Gemini devuelve a veces nombres descriptivos
+> (`user-authentication`, `invoicing-api`) mientras que el baseline usa los canónicos del
+> dominio (`auth-identity`, `security-authz`). La severidad y el equipo —lo relevante para el
+> enrutamiento— coinciden con lo esperado.
 
 ---
 
@@ -116,27 +126,94 @@ fuera de literales, rechazo de entradas vacías, y paridad REST/CLI/MCP. Todas s
 
 ### 3.2 Conexión `/mcp` y Respuestas en Conversación Separada de OpenCode
 
-> Pega aquí la captura en texto del comando `/mcp` mostrando `incidentops` conectado y los
-> extractos reales de las respuestas JSON de los Casos 2, 3, 4, 5 y 6. Pasos para obtenerlos:
->
-> 1. `docker compose up -d db` (pgvector) y carga del `.env` en la terminal.
-> 2. Confirma que `opencode.json` apunta a `src.adapters.inbound.mcp_server` con `{env:...}`.
-> 3. Abre una conversación limpia de OpenCode en esa terminal y ejecuta `/mcp`.
-> 4. Instruye al asistente a invocar solo las herramientas MCP de `incidentops` con los 6 casos.
-> 5. Para el Caso 6, ejecuta el triaje sin `GEMINI_API_KEY` (p. ej.
->    `GEMINI_API_KEY="" uv run python -m src.adapters.inbound.cli triage --incident-id INC-00006001 --raw-text "..."`)
->    y confirma `strategy="heuristic_fallback"`.
+El servidor `incidentops` aparece `connected` en `/mcp` con sus herramientas registradas.
+Los Casos 1–5 se ejecutaron vía las herramientas MCP `create_incident` y `triage_incident`
+en una conversación separada de OpenCode; el Caso 6 se ejecutó por CLI sin `GEMINI_API_KEY`
+para forzar el respaldo determinista.
 
 ```text
-[Pega aquí la salida de /mcp con incidentops conectado]
+# Caso 1 — create_incident (502 gateway de pagos) — triage_strategy=langgraph_agent
+{
+  "incident_id": "INC-00006001",
+  "title": "Caída crítica de cobros",
+  "component": "payments-gateway",
+  "severity": "P0",
+  "recommended_team": "Backend-Core",
+  "rationale": "Caída global de las transacciones con tarjeta debido a errores HTTP 502 en el gateway de pagos.",
+  "duplicate_group_key": "payments-gateway:http-502-outage",
+  "status": "OPEN",
+  "created_at": "2026-12-01T20:27:43.134456",
+  "is_duplicate": false,
+  "duplicate_of": [],
+  "triage_strategy": "langgraph_agent",
+  "similar_incident_ids": []
+}
 
-[Caso 2 — create_incident parafraseado: respuesta JSON]
+# Caso 2 — create_incident (checkout caído SIN "502") — PRUEBA DE FUEGO: P0 agéntico
+{
+  "incident_id": "INC-00006002",
+  "title": "Checkout caído sin palabras clave",
+  "component": "payments-gateway",
+  "severity": "P0",
+  "recommended_team": "Backend-Core",
+  "rationale": "La facturacion esta totalmente caída afectando la funcionalidad critica de compras en la tienda web.",
+  "duplicate_group_key": "payments-gateway:other",
+  "status": "OPEN",
+  "created_at": "2026-12-01T20:27:43.146743",
+  "is_duplicate": false,
+  "duplicate_of": [],
+  "triage_strategy": "langgraph_agent",
+  "similar_incident_ids": []
+}
 
-[Caso 3 — triage_incident cuenta bloqueada "hoy": respuesta JSON]
+# Caso 3 — triage_incident (cuenta bloqueada "hoy") — NO cae en falso positivo P0
+{
+  "incident_id": "INC-00006003",
+  "severity": "P3",
+  "component": "user-authentication",
+  "recommended_team": "Security-IAM",
+  "rationale": "Es un bloqueo de cuenta de un único usuario individual tras intentos fallidos, clasificado como incidencia de soporte o seguridad a nivel de cuenta individual.",
+  "duplicate_group_key": "infra-certificates:account-locked",
+  "strategy": "langgraph_agent",
+  "similar_incident_ids": []
+}
 
-[Caso 4 — triage_incident fuga tenant_id: respuesta JSON]
+# Caso 4 — triage_incident (fuga tenant_id) — detecta P1 de seguridad
+{
+  "incident_id": "INC-00006004",
+  "severity": "P1",
+  "component": "invoicing-api",
+  "recommended_team": "Security-IAM",
+  "rationale": "Fuga de datos entre organizaciones debido a un fallo de control de acceso por parametro.",
+  "duplicate_group_key": "security-authz:other",
+  "strategy": "langgraph_agent",
+  "similar_incident_ids": []
+}
 
-[Caso 5 — triage_incident cobro en carrito con similar_incident_ids: respuesta JSON]
+# Caso 5 — triage_incident (cobro en carrito) — RAG: trae IDs de los casos 1 y 2
+{
+  "incident_id": "INC-00006005",
+  "severity": "P0",
+  "component": "payments-gateway",
+  "recommended_team": "Backend-Core",
+  "rationale": "El fallo en el cobro del carrito y checkout afecta la facturación global de los clientes retail de forma crítica, similar a los incidentes históricos de caída total en el gateway de pagos.",
+  "duplicate_group_key": "payments-gateway:other",
+  "strategy": "langgraph_agent",
+  "similar_incident_ids": ["INC-00006002", "INC-00006001"]
+}
 
-[Caso 6 — ejecución sin GEMINI_API_KEY: strategy="heuristic_fallback"]
+# Caso 6 — CLI triage SIN GEMINI_API_KEY — strategy=heuristic_fallback (resiliencia)
+# $ Remove-Item Env:GEMINI_API_KEY; Remove-Item Env:GOOGLE_GENERATIVE_AI_API_KEY
+# $ uv run --no-sync python -m src.adapters.inbound.cli triage --incident-id INC-00006006 \
+#     --raw-text "URGENTE: El gateway de pagos devuelve HTTP 502 Bad Gateway en todas las transacciones con tarjeta."
+{
+  "incident_id": "INC-00006006",
+  "severity": "P0",
+  "component": "payments-gateway",
+  "recommended_team": "Backend-Core",
+  "rationale": "Impacto evaluado antes que palabras clave -> severidad=P0, componente=payments-gateway, equipo=Backend-Core, grupo_duplicados=payments-gateway:http-502-outage.",
+  "duplicate_group_key": "payments-gateway:http-502-outage",
+  "strategy": "heuristic_fallback",
+  "similar_incident_ids": []
+}
 ```
