@@ -116,7 +116,7 @@ def test_bdd_crear_incidente_sin_duplicado(
         "created_at": AHORA.isoformat(),
         "is_duplicate": False,
         "duplicate_of": [],
-        "triage_strategy": "heuristic",
+        "triage_strategy": "heuristic_fallback",
         "similar_incident_ids": [],
     }
     assert cuerpo["rationale"]

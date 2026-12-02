@@ -80,7 +80,7 @@ def create(
     status: str | None = typer.Option(None, "--status"),
 ) -> None:
     """Crea un incidente desde terminal y emite JSON."""
-    service = IncidentService(get_incident_repository())
+    service = create_incident_service()
     try:
         momento = (
             datetime.fromisoformat(created_at) if created_at is not None else None

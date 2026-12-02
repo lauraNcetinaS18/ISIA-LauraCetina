@@ -66,10 +66,7 @@ def create_incident_service() -> "IncidentService":
     es_postgres = bool(database_url) and database_url.startswith("postgresql://")
     tiene_gemini = bool(os.environ.get("GEMINI_API_KEY"))
 
-    from src.adapters.outbound.langgraph_triage_agent import (
-        LangGraphTriageAgent,
-        RuleBasedTriageClassifier,
-    )
+    from src.adapters.outbound.langgraph_triage_agent import LangGraphTriageAgent
 
     if es_postgres and tiene_gemini:
         from src.adapters.outbound.langgraph_duplicate_detector import (
@@ -93,13 +90,11 @@ def create_incident_service() -> "IncidentService":
         HeuristicDuplicateDetector,
     )
 
-    # Con Gemini pero sin PostgreSQL, el agente de triaje aún aporta razonamiento LLM
-    # (sin memoria semántica); sin Gemini, baseline determinista en ambos.
-    triage_classifier = (
-        LangGraphTriageAgent(semantic_store=None)
-        if tiene_gemini
-        else RuleBasedTriageClassifier()
-    )
+    # Con Gemini pero sin PostgreSQL, el agente aporta razonamiento LLM sin memoria
+    # semántica. Sin Gemini, se inyecta igualmente `LangGraphTriageAgent`: su grafo
+    # enruta directo al nodo de respaldo y marca `strategy="heuristic_fallback"`,
+    # evidenciando la degradación determinista (en vez de usar el baseline a secas).
+    triage_classifier = LangGraphTriageAgent(semantic_store=None)
     return IncidentService(
         repository=repository,
         semantic_store=None,
