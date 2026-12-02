@@ -11,6 +11,7 @@ from src.application.ports import (
     IncidentRepositoryPort,
     IncidentSemanticSearchPort,
     RepositoryUnavailableError,
+    TriageClassifierPort,
 )
 from src.domain.models import (
     Incident,
@@ -41,18 +42,30 @@ class IncidentService:
         repository: IncidentRepositoryPort | None = None,
         semantic_store: IncidentSemanticSearchPort | None = None,
         duplicate_detector: DuplicateDetectorPort | None = None,
+        triage_classifier: TriageClassifierPort | None = None,
     ) -> None:
         self._repository = repository
         self._semantic_store = semantic_store
         self._duplicate_detector = duplicate_detector
+        self._triage_classifier = triage_classifier
+
+    def _classify(self, incident_id: str, raw_text: str) -> TriageResult:
+        """Clasifica con el clasificador inyectado o con el dominio si no hay uno.
+
+        Centraliza el triaje para que `triage_incident` y `create_incident` compartan
+        el mismo motor (agéntico con fallback, o determinista del dominio).
+        """
+        if self._triage_classifier is not None:
+            return self._triage_classifier.classify(incident_id, raw_text)
+        return classify_incident_report(incident_id, raw_text)
 
     def triage_incident(self, incident_id: str, raw_text: str) -> TriageResult:
-        """Valida la entrada y clasifica el reporte usando el dominio."""
+        """Valida la entrada y clasifica el reporte (agéntico con fallback o dominio)."""
         if not incident_id or not incident_id.strip():
             raise ValidationError("incident_id no puede estar vacío")
         if not raw_text or not raw_text.strip():
             raise ValidationError("raw_text no puede estar vacío")
-        return classify_incident_report(incident_id.strip(), raw_text)
+        return self._classify(incident_id.strip(), raw_text)
 
     def create_incident(
         self,
@@ -87,7 +100,7 @@ class IncidentService:
             if self._repository.get_incident(incident_id) is not None:
                 raise ValidationError("incident_id ya está registrado")
 
-        triage = classify_incident_report(incident_id, raw_text)
+        triage = self._classify(incident_id, raw_text)
         clave = triage.duplicate_group_key or ""
         incidente = Incident(
             incident_id=incident_id,
@@ -155,6 +168,8 @@ class IncidentService:
             "created_at": incidente.created_at.isoformat(),
             "is_duplicate": es_duplicado,
             "duplicate_of": duplicados,
+            "triage_strategy": triage.strategy,
+            "similar_incident_ids": list(triage.similar_incident_ids),
         }
 
     def search_similar_incidents(

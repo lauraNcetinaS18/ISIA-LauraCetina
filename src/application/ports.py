@@ -7,6 +7,7 @@ from src.domain.models import (
     Incident,
     IncidentStatus,
     SimilarIncidentMatch,
+    TriageResult,
 )
 
 
@@ -111,4 +112,21 @@ class DuplicateDetectorPort(Protocol):
         duplicate_group_key: str,
     ) -> DuplicateDetectionResult:
         """Decide si el incidente duplica a otros abiertos y explica la estrategia."""
+        ...
+
+
+@runtime_checkable
+class TriageClassifierPort(Protocol):
+    """Contrato de clasificación de triaje consumido por `IncidentService`.
+
+    Lo implementan un clasificador determinista (`RuleBasedTriageClassifier`) y un
+    agente de IA (`LangGraphTriageAgent`), ambos en `src/adapters/outbound/`. Devuelven
+    el mismo `TriageResult`, con `strategy` indicando el camino usado
+    (`heuristic`, `langgraph_agent` o `heuristic_fallback`) y `similar_incident_ids`
+    con hasta 3 incidentes históricos de referencia. El dominio y la aplicación no
+    importan LangGraph ni SDKs de LLM.
+    """
+
+    def classify(self, incident_id: str, raw_text: str) -> TriageResult:
+        """Clasifica el reporte y devuelve severidad, componente, equipo y metadatos."""
         ...

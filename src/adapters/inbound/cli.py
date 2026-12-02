@@ -5,7 +5,10 @@ from datetime import datetime
 
 import typer
 
-from src.adapters.outbound.factory import get_incident_repository
+from src.adapters.outbound.factory import (
+    create_incident_service,
+    get_incident_repository,
+)
 from src.application.services import (
     IncidentNotFoundError,
     IncidentService,
@@ -26,7 +29,7 @@ def triage(
     raw_text: str = typer.Option(..., "--raw-text"),
 ) -> None:
     """Clasifica un reporte desde terminal y emite JSON."""
-    service = IncidentService()
+    service = create_incident_service()
     try:
         result = service.triage_incident(incident_id, raw_text)
     except ValidationError as exc:
@@ -39,6 +42,8 @@ def triage(
         "recommended_team": result.recommended_team,
         "rationale": result.rationale,
         "duplicate_group_key": result.duplicate_group_key,
+        "strategy": result.strategy,
+        "similar_incident_ids": list(result.similar_incident_ids),
     }
     typer.echo(json.dumps(payload, ensure_ascii=False))
 

@@ -53,9 +53,13 @@ def build_server(service: IncidentService | None = None) -> MCPServer:
     def triage_incident(incident_id: str, raw_text: str) -> dict[str, Any]:
         """Clasifica un reporte de incidente sin persistirlo (solo lectura).
 
-        Aplica las reglas de dominio para derivar severidad, componente, equipo de
-        guardia y clave de duplicados a partir del texto crudo. Úsala para previsualizar
-        la clasificación de un reporte antes de registrarlo; NO guarda nada en la base.
+        Deriva severidad, componente, equipo de guardia y clave de duplicados a partir
+        del texto crudo. Cuando hay un agente de IA configurado (Gemini), clasifica por
+        IMPACTO REAL aunque el texto no use palabras clave literales, y consulta hasta 3
+        incidentes históricos similares del índice semántico como contexto. Si falta
+        `GEMINI_API_KEY`, el modelo falla/da timeout, o el resultado queda fuera de los
+        literales válidos, degrada automáticamente al clasificador determinista por
+        reglas. Úsala para previsualizar la clasificación; NO guarda nada en la base.
 
         Args:
             incident_id: Identificador a asociar en el resultado (no vacío).
@@ -63,8 +67,9 @@ def build_server(service: IncidentService | None = None) -> MCPServer:
 
         Returns:
             dict con `incident_id`, `severity` (P0-P3), `component`, `recommended_team`
-            (uno de Backend-Core, Platform-SRE, Data-DBA, Security-IAM), `rationale` y
-            `duplicate_group_key`.
+            (uno de Backend-Core, Platform-SRE, Data-DBA, Security-IAM), `rationale`,
+            `duplicate_group_key`, `strategy` (`langgraph_agent`, `heuristic_fallback`
+            o `heuristic`) y `similar_incident_ids` (lista de hasta 3 IDs de referencia).
 
         Errors:
             ValidationError si `incident_id` o `raw_text` están vacíos o en blanco.
@@ -81,6 +86,8 @@ def build_server(service: IncidentService | None = None) -> MCPServer:
             "recommended_team": resultado.recommended_team,
             "rationale": resultado.rationale,
             "duplicate_group_key": resultado.duplicate_group_key,
+            "strategy": resultado.strategy,
+            "similar_incident_ids": list(resultado.similar_incident_ids),
         }
 
     @mcp.tool()
@@ -92,10 +99,13 @@ def build_server(service: IncidentService | None = None) -> MCPServer:
     ) -> dict[str, Any]:
         """Registra un incidente nuevo y detecta duplicados abiertos (persiste estado).
 
-        Clasifica el reporte, lo guarda en la base configurada y determina si duplica a
-        incidentes abiertos. La detección usa el agente semántico (pgvector + LangGraph)
-        cuando está configurado, o la heurística por `duplicate_group_key` en caso
-        contrario. Esta herramienta MODIFICA estado: crea una fila de incidente.
+        Clasifica el reporte (con el agente de IA si hay `GEMINI_API_KEY`, o con las
+        reglas deterministas si no), lo guarda en la base configurada y determina si
+        duplica a incidentes abiertos. La clasificación consulta hasta 3 incidentes
+        históricos similares como contexto y degrada al clasificador determinista ante
+        fallo, timeout o ausencia de credenciales. La detección de duplicados usa el
+        agente semántico (pgvector + LangGraph) cuando está configurado, o la heurística
+        por `duplicate_group_key` si no. Esta herramienta MODIFICA estado.
 
         Args:
             title: Título corto del incidente (no vacío).
@@ -108,8 +118,10 @@ def build_server(service: IncidentService | None = None) -> MCPServer:
         Returns:
             dict con la clasificación completa (`incident_id`, `title`, `component`,
             `severity`, `recommended_team`, `rationale`, `duplicate_group_key`,
-            `status`, `created_at`) más `is_duplicate` (bool) y `duplicate_of`
-            (lista de IDs abiertos considerados duplicados).
+            `status`, `created_at`), `is_duplicate` (bool), `duplicate_of` (lista de IDs
+            abiertos duplicados), `triage_strategy` (`langgraph_agent`,
+            `heuristic_fallback` o `heuristic`) y `similar_incident_ids` (hasta 3 IDs de
+            referencia usados por el triaje).
 
         Errors:
             ValidationError si faltan campos obligatorios, el `incident_id` tiene formato

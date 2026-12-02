@@ -32,6 +32,8 @@ class TriageResponse(BaseModel):
     recommended_team: TeamName
     rationale: str
     duplicate_group_key: str
+    strategy: str = "heuristic"
+    similar_incident_ids: list[str] = []
 
 
 class CreateIncidentRequest(BaseModel):
@@ -61,6 +63,8 @@ class IncidentCreatedResponse(BaseModel):
     created_at: datetime
     is_duplicate: bool
     duplicate_of: list[str]
+    triage_strategy: str = "heuristic"
+    similar_incident_ids: list[str] = []
 
 
 class SLAEvaluationResponse(BaseModel):

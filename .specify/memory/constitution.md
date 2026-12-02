@@ -1,19 +1,22 @@
 <!--
 Sync Impact Report
-- Versión: 2.0.0 → 2.1.0 (MINOR: ampliación material de restricciones técnicas y de la
-  frontera de persistencia; no elimina ni redefine de forma incompatible principios vigentes).
-- ADR habilitante: `docs/adr/004-persistencia-postgresql-y-runtime-contenedores.md`, que
-  reemplaza parcialmente la restricción de ADR-001 «solo sqlite3 sin dependencias externas».
+- Versión: 2.1.0 → 2.2.0 (MINOR: ampliación material del motor de triaje y de las librerías
+  admitidas en adaptadores; no elimina ni redefine de forma incompatible principios vigentes).
+- ADR habilitante: `docs/adr/005-agente-triaje-langgraph-con-fallback.md`, que reemplaza
+  parcialmente la restricción «motor de triaje exclusivamente determinista por reglas» de
+  ADR-003, convirtiéndola en baseline y respaldo tras `TriageClassifierPort`.
 - Principios modificados:
-  - II. Arquitectura Hexagonal estricta: el adaptador outbound deja de ser exclusivamente
-    SQLite3; se admiten SQLite3 y PostgreSQL seleccionados por `DATABASE_URL`, ambos
-    implementando `IncidentRepositoryPort`.
-  - III. Gobernanza técnica y calidad: se admite `psycopg[binary]` como driver PostgreSQL y la
-    persistencia dual sin ORM con SQL parametrizado; se mantienen BDD y compuertas de calidad.
-- Principios sin cambios: I. Núcleo determinista único en `src/domain/`.
-- Secciones modificadas: Restricciones técnicas (motores admitidos, contenedores y timestamps
-  ISO 8601 en `TEXT`); Flujo de desarrollo (compuerta de contrato de adaptadores y cambio del
-  conjunto de motores permitidos).
+  - I. Núcleo determinista único: el triaje puede clasificarse con un agente de IA detrás de
+    `TriageClassifierPort`, pero `classify_incident_report` permanece puro en `src/domain/` y
+    es el respaldo determinista garantizado; el dominio sigue libre de LLM, LangGraph y MCP.
+  - III. Gobernanza técnica y calidad: se admiten `langgraph`, `langchain-google-genai`,
+    `pgvector` y `mcp` confinados a los adaptadores; las pruebas del agente son 100% offline
+    con dobles.
+- Principios sin cambios: II. Arquitectura Hexagonal estricta (la frontera se conserva).
+- Secciones modificadas: Restricciones técnicas (dependencias de agente/vector/MCP en
+  adaptadores y prohibición de importarlas en dominio/aplicación); Flujo de desarrollo
+  (compuerta de fallback determinista verificable offline).
+- ADR previo vigente: `docs/adr/004-persistencia-postgresql-y-runtime-contenedores.md`.
 - Secciones agregadas: ninguna.
 - Secciones eliminadas: ninguna.
 - Placeholders diferidos: ninguno.
@@ -32,6 +35,7 @@ Esta constitución define las reglas técnicas no negociables de IncidentOps. `A
 - Las entidades, uniones `Literal` y reglas puras residen exclusivamente en esos tres módulos.
 - P0/P1 usan calendario 24/7; P2/P3 solo horario hábil L–V 08:00–18:00 (600 min/día, fines de semana 0). `is_breached` es `elapsed > max`; el escalamiento requiere `status != RESOLVED` y (`is_breached` o `elapsed >= 75%`), y permanece activo tras el breach.
 - La severidad se decide por impacto real, nunca por palabras como `hoy` u `urgente`. Equipos válidos: `Backend-Core`, `Platform-SRE`, `Data-DBA`, `Security-IAM`. Estados válidos: `OPEN`, `IN_PROGRESS`, `ESCALATION_REQUIRED`, `RESOLVED`. Clave de duplicados: `<component>:<symptom_category>`.
+- Conforme a ADR-005, el triaje PUEDE clasificarse con un agente de IA detrás de `TriageClassifierPort`, pero `classify_incident_report` permanece puro y determinista en `src/domain/` como baseline y respaldo garantizado. Todo clasificador con IA reside en `src/adapters/outbound/`, implementa `TriageClassifierPort` y DEBE caer automáticamente al clasificador determinista ante error, timeout, ausencia de `GEMINI_API_KEY` o un resultado fuera de los literales válidos (`SeverityLevel`, `TeamName`). `src/domain/` NO importa LangGraph, `langchain_*` ni MCP.
 - Ningún endpoint, DTO, comando CLI, adaptador MCP ni repositorio reimplementa estas reglas; todos delegan en el dominio o en `IncidentService`.
 - Las reglas DEBEN permanecer verificables sin servidor web ni base de datos, y los resultados deterministas existentes NO DEBEN cambiar en refactorizaciones.
 
@@ -69,7 +73,8 @@ El stack y las compuertas de calidad quedan fijados; cualquier desviación requi
 - Los adaptadores SQLite y PostgreSQL DEBEN respetar `IncidentRepositoryPort`; el dominio y la aplicación NO DEBEN importar `sqlite3`, `psycopg` ni tipos de driver.
 - Las marcas de tiempo se almacenan como ISO 8601 en `TEXT` en ambos motores para preservar la paridad temporal; la conversión a `datetime` ocurre en el adaptador y el cálculo de SLA permanece en `src/domain/`, nunca en funciones de base de datos.
 - El runtime de producción se ejecuta con Docker Compose y dos servicios, `api` y `db`; `db` usa `postgres:16-alpine`. La API DEBE exponer un chequeo de salud de conectividad real contra el motor activo; que el proceso esté vivo por sí solo no satisface el chequeo.
-- Un futuro adaptador MCP DEBE traducir sus solicitudes a `IncidentService` y reutilizar las entidades del dominio; no introduce reglas de severidad, equipo o duplicados propias.
+- El adaptador MCP DEBE traducir sus solicitudes a `IncidentService` y reutilizar las entidades del dominio; no introduce reglas de severidad, equipo o duplicados propias.
+- Conforme a ADR-005, se admiten `langgraph`, `langchain-google-genai` y `pgvector` como dependencias de ejecución, y `mcp` para el adaptador primario, confinadas a `src/adapters/`. `src/domain/` y `src/application/` NO DEBEN importarlas. El clasificador agéntico (`LangGraphTriageAgent`) y el detector de duplicados viven en `src/adapters/outbound/`; sus pruebas son 100% offline mediante dobles de `IncidentSemanticSearchPort` y un LLM falso, sin red ni Docker.
 - Código, docstrings y salida de consola se escriben en español. `AGENTS.md` conserva los comandos operativos vigentes y `docs/adr/` las decisiones puntuales.
 
 ## Flujo de desarrollo y compuertas de calidad
@@ -88,4 +93,4 @@ El versionado sigue Semantic Versioning: MAJOR para eliminación o redefinición
 
 El cumplimiento se revisa en cada pull request con las compuertas descritas; el incumplimiento DEBE corregirse antes de fusionar. Las excepciones temporales DEBEN registrarse con alcance y fecha de expiración en el registro de decisiones.
 
-**Version**: 2.1.0 | **Ratified**: 2026-11-23 | **Last Amended**: 2026-12-01
+**Version**: 2.2.0 | **Ratified**: 2026-11-23 | **Last Amended**: 2026-12-01

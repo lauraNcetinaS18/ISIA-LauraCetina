@@ -13,7 +13,7 @@ from src.adapters.inbound.api.schemas import (
     TriageRequest,
     TriageResponse,
 )
-from src.adapters.outbound.factory import get_incident_repository
+from src.adapters.outbound.factory import create_incident_service
 from src.application.ports import IncidentRepositoryPort
 from src.application.services import (
     IncidentNotFoundError,
@@ -30,9 +30,10 @@ def create_app(repository: IncidentRepositoryPort | None = None) -> FastAPI:
     `DATABASE_URL`.
     """
     app = FastAPI(title="IncidentOps Triage", version="1.0.0")
-    service = IncidentService(
-        repository if repository is not None else get_incident_repository()
-    )
+    if repository is not None:
+        service = IncidentService(repository)
+    else:
+        service = create_incident_service()
 
     @app.get("/health", response_model=HealthResponse)
     def health(response: Response) -> HealthResponse:
@@ -57,6 +58,8 @@ def create_app(repository: IncidentRepositoryPort | None = None) -> FastAPI:
             recommended_team=result.recommended_team,
             rationale=result.rationale,
             duplicate_group_key=result.duplicate_group_key,
+            strategy=result.strategy,
+            similar_incident_ids=list(result.similar_incident_ids),
         )
 
     @app.post(

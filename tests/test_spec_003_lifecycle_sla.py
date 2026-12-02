@@ -32,6 +32,8 @@ ORDEN_CREADO = [
     "created_at",
     "is_duplicate",
     "duplicate_of",
+    "triage_strategy",
+    "similar_incident_ids",
 ]
 
 ORDEN_SLA = [
@@ -114,6 +116,8 @@ def test_bdd_crear_incidente_sin_duplicado(
         "created_at": AHORA.isoformat(),
         "is_duplicate": False,
         "duplicate_of": [],
+        "triage_strategy": "heuristic",
+        "similar_incident_ids": [],
     }
     assert cuerpo["rationale"]
 
