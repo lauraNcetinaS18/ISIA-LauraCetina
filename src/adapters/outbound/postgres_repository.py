@@ -29,7 +29,7 @@ class PostgresIncidentRepository(IncidentRepositoryPort):
 
     @staticmethod
     def _init_schema(conn: psycopg.Connection) -> None:
-        with conn, conn.cursor() as cur:
+        with conn.cursor() as cur:
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS sla_policies (
@@ -87,6 +87,7 @@ class PostgresIncidentRepository(IncidentRepositoryPort):
                     """,
                     (rule.severity, rule.max_resolution_minutes, int(rule.operates_24x7)),
                 )
+        conn.commit()
 
     def save_incident(
         self, incident: Incident, duplicate_group_key: str | None = None
@@ -98,7 +99,7 @@ class PostgresIncidentRepository(IncidentRepositoryPort):
             else incident.duplicate_group_key
         )
         conn = self._connection()
-        with conn, conn.cursor() as cur:
+        with conn.cursor() as cur:
             cur.execute(
                 """
                 INSERT INTO incidents
@@ -140,6 +141,7 @@ class PostgresIncidentRepository(IncidentRepositoryPort):
                     """,
                     (incident.incident_id, clave),
                 )
+        conn.commit()
 
     def get_incident(self, incident_id: str) -> Incident | None:
         """Devuelve el incidente reconstruido o `None` si no existe."""
