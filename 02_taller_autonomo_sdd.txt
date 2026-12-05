@@ -1,0 +1,511 @@
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Actividad Autónoma — Semana 2: Spec-Driven
+Development con GitHub Spec Kit, Arquitectura
+Hexagonal, Agent Skills y PostgreSQL
+Caso de Estudio: IncidentOps — Ciclo de Vida de Incidentes, Duplicados, SLA, PostgreSQL en
+Contenedores y Agent Skill 
+adr-writer (
+ADR-004 )
+Repositorio de Trabajo: Tu propio repositorio acumulado desde la Semana 1 (trabaja siempre
+desde su raíz).
+Prerrequisito y Modalidad de Trabajo
+Este taller autónomo continúa directamente sobre el repositorio donde finalizaste la
+Práctica Guiada de la Semana 2: ya cuentas con 
+AGENTS.md , 
+docs/constitution.md , tu plantilla MADR estricta en 
+template.md , el 
+docs/adr/000
+ADR-003 (
+docs/adr/003-arquitectura-hexagonal.md ),
+GitHub Spec Kit inicializado (
+.specify/memory/constitution.md y comandos en
+.opencode/commands/ ), las dos Agent Skills creadas en clase (
+architecture y 
+bdd-acceptance ), la especificación manual 
+/api/v1/incidents/triage y CLI 
+/api/v1/incidents/summary y CLI 
+en Ruff (
+verificada con 
+uv run pytest -v .
+/speckit.tasks  
+Hitos 
+docs/ROADMAP.md ,
+hexagonal
+001 (
+POST
+triage ), la feature 
+002 (
+GET
+summary ), la configuración de análisis estático
+uv run ruff check src/ ) y la suite inicial de pruebas en 
+tests/
+Para completar este taller recorrerás la tubería estructurada de GitHub Spec Kit
+(/speckit.specify  
+→
+→
+/speckit.clarify  
+→
+/speckit.plan 
+→
+/speckit.analyze  
+→
+003 y 
+004 de 
+/speckit.implement ) para los
+docs/ROADMAP.md , diseñarás una tercera Agent Skill (
+adr
+writer ) en el segundo reto para redactar el 
+experiencia en 
+SDD_LOG.md .
+ADR-004 , y analizarás críticamente toda la
+1. Objetivo de la Actividad
+Completar de forma autónoma la evolución vertical de IncidentOps cubriendo las funcionalidades
+003-incident-lifecycle-sla (registro persistente, detección de duplicados abiertos y
+auditoría temporal de SLA por API REST y CLI) y 
+004-postgres-container-runtime
+(adaptador secundario PostgreSQL sin ORM, chequeo operativo 
+/health y orquestación de 2
+contenedores con Docker Compose), diseñando la Agent Skill 
+.opencode/skills/adr
+writer/SKILL.md para documentar la decisión arquitectónica de cambio de motor y runtime
+en 
+docs/adr/004-persistencia-postgresql-y-runtime-contenedores.md ,
+Página 1 de 11
+validando las fronteras arquitectónicas con uv run ruff check src/ y las pruebas BDD
+con uv run pytest -v , y consolidando el análisis crítico en SDD_LOG.md .
+2. Retos a Desarrollar
+Reto 1 — Feature 003-incident-lifecycle-sla (Persistencia, Duplicados
+y Auditoría de SLA)
+El equipo de Operaciones te envía el requerimiento crudo correspondiente al Hito 003 de
+docs/ROADMAP.md :
+"Necesitamos guardar los incidentes cuando llegan, avisar si ya había otro equivalente
+abierto, y consultar cómo va su SLA tanto por API como desde nuestra herramienta CLI."
+1. Especificación y Clarificación (/speckit.specify  /speckit.clarify):
+Ejecuta /speckit.specify en OpenCode describiendo el requerimiento en lenguaje de
+negocio (qué y por qué, apoyándote en tu skill bdd-acceptance).
+Ejecuta /speckit.clarify (preferiblemente con un modelo de Reasoning / Extended
+Thinking) para resolver ambigüedades antes de planificar:
+Creación (POST /api/v1/incidents y CLI create):
+Campos obligatorios: title y raw_text (rechazando vacíos o solo espacios con
+422 Unprocessable Entity en API / código de salida 1 en CLI).
+Campos opcionales: incident_id (autogenerado INC-<HEX8> si se omite),
+created_at (instante actual si se omite) y status (default "OPEN").
+Respuesta 201 Created (API) o JSON (CLI) incluyendo clasificación completa,
+is_duplicate (bool) y duplicate_of (list[str]).
+Criterio exacto de duplicado abierto: coincidencia por duplicate_group_key
+únicamente en incidentes con estado abierto (OPEN , IN_PROGRESS ,
+ESCALATION_REQUIRED), excluyendo incidentes RESOLVED y el propio
+identificador recién creado.
+Auditoría de SLA (GET /api/v1/incidents/{incident_id}/sla y CLI
+sla):
+Parámetro opcional reference_time (ISO 8601) para evaluaciones deterministas.
+Retorna 404 Not Found si no existe el incidente, y 422 Unprocessable
+Entity si reference_time < created_at (código de salida 1 en CLI).
+→
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Página 2 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Verifica que 
+specs/003-incident-lifecycle-sla/spec.md incluya al menos 5
+escenarios BDD (
+Given / When / Then ) en lenguaje de negocio:
+1. Registro inicial 
+201 sin duplicados previos (
+is_duplicate=false ,
+duplicate_of=[] ).
+2. Detección de duplicado abierto 
+201 (
+is_duplicate=true con ID previo en
+duplicate_of , ignorando incidentes 
+RESOLVED ).
+3. Auditoría determinista de SLA en horario hábil (
+P2 registrado viernes 
+06T17:00:00 y consultado lunes 
+2026-11-09T09:00:00 
+elapsed_minutes=120 , 
+allowed_minutes=480 ,
+remaining_minutes=360 , 
+is_breached=false ,
+requires_escalation=false ).
+4. Consulta de SLA para ID inexistente (
+→
+2026-11
+404 Not Found ) y tiempo anterior a creación
+(422 Unprocessable Entity).
+5. Operación equivalente mediante los comandos CLI 
+create y 
+sla .
+2. Planificación, Tareas, Auditoría e Implementación (
+/speckit.plan 
+/speckit.tasks  
+→
+/speckit.analyze  
+→
+→
+/speckit.implement ):
+Ejecuta 
+/speckit.plan respetando estrictamente
+.specify/memory/constitution.md y tu skill 
+Dominio (
+src/domain/ ): extender 
+hexagonal-architecture :
+Incident (
+models.py ) con
+recommended_team: Optional[TeamName] = None y
+duplicate_group_key: Optional[str] = None ; añadir normalización
+consistente de marcas temporales naive/aware en 
+sla_calculator.py .
+Aplicación (
+src/application/services.py ): agregar 
+create_incident y
+evaluate_incident_sla (más 
+IncidentNotFoundError ) en
+IncidentService .
+Adaptador Secundario (
+src/adapters/outbound/sqlite_repository.py ):
+agregar columnas e índice 
+idx_incidents_dup_key sobre
+(duplicate_group_key, status) e implementar 
+get_incident y 
+find_open_duplicates .
+Adaptadores Primarios (
+save_incident ,
+src/adapters/inbound/ ): agregar
+CreateIncidentRequest , 
+IncidentCreatedResponse ,
+SLAEvaluationResponse y las rutas 
+POST /api/v1/incidents y 
+GET
+/api/v1/incidents/{incident_id}/sla en FastAPI; agregar los subcomandos
+create y 
+sla en 
+cli.py invocando exactamente 
+IncidentService .
+Pruebas (
+tests/test_spec_003_lifecycle_sla.py ): implementar los 5
+escenarios BDD con 
+TestClient y 
+CliRunner .
+Página 3 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Ejecuta 
+/speckit.tasks (manteniendo el desglose conciso), valida consistencia con
+/speckit.analyze y ejecuta 
+/speckit.implement .
+Verifica en tu terminal:
+uv run ruff check src/
+uv run pytest -v
+Reto 2 — Decisión Arquitectónica (
+adr-writer + 
+004-postgres-container-runtime
+ADR-004 ) y Feature
+El equipo de Plataforma te envía la necesidad correspondiente al Hito 
+docs/ROADMAP.md :
+004 de
+"Necesitamos preparar el servicio para ejecutarse en contenedores junto con una base de
+datos relacional dedicada en producción y exponer un chequeo real de salud de
+conectividad."
+Antes de especificar o implementar el Hito 
+004 con Spec Kit, debes tomar y registrar la
+decisión arquitectónica en un ADR formal y actualizar la Constitución del proyecto:
+1. Crea tu Tercera Agent Skill (
+.opencode/skills/adr-writer/SKILL.md ),
+Redacta 
+ADR-004 y Actualiza la Constitución:
+Diseña la Agent Skill 
+.opencode/skills/adr-writer/SKILL.md (siguiendo las
+buenas prácticas de 
+Skill Creation Best Practices, con frontmatter YAML 
+writer y 
+name: adr
+description: ... precisa para activación bajo demanda) garantizando el
+estándar estricto de ADRs:
+Reutilizar la plantilla 
+docs/adr/000-template.md actualizada en clase (metadatos
+Estado , 
+Fecha , 
+Autor(es) y 
+Reemplaza a / 
+Reemplazado por , sin
+Componentes Afectados con enlaces frágiles ni viñetas tácticas de comandos).
+Registrar exactamente 1 sola decisión arquitectónica estructural y difícil de
+revertir por archivo (registro inmutable append-only).
+Comparar al menos 2 opciones arquitectónicas reales con ventajas y desventajas
+auténticas (sin opciones de relleno o strawmen).
+Mantener el diagrama Mermaid opcional y exclusivamente estructural (capas, límites
+o topología de componentes; nunca flujos 
+if/else algorítmicos).
+Prohibir explícitamente duplicar criterios funcionales/BDD de 
+spec.md o listas de
+archivos/tareas de 
+plan.md .
+Página 4 de 11
+Invoca adr-writer en OpenCode para evaluar las alternativas de base de datos y
+topología de despliegue y redactar docs/adr/004-persistencia-postgresql-y
+runtime-contenedores.md , documentando la decisión arquitectónica de pasar de
+SQLite embebido a persistencia dual SQLite/PostgreSQL sin ORM
+(psycopg[binary], selección vía DATABASE_URL y timestamps ISO 8601 en
+TEXT para paridad temporal entre motores) ejecutada en topología multi
+contenedor con Docker Compose (api + db postgres:16-alpine),
+señalando explícitamente en Reemplaza a que reemplaza parcialmente la
+restricción de "solo sqlite3 sin dependencias externas" de ADR-001 .
+Ejecuta /speckit.constitution para actualizar
+.specify/memory/constitution.md incorporando la decisión recién aprobada en
+ADR-004 (soporte psycopg[binary] sin ORM y selección dual SQLite/PostgreSQL
+vía DATABASE_URL) antes de especificar la Feature 004 .
+2. Especificación y Clarificación (/speckit.specify  /speckit.clarify):
+Especifica la Feature 004-postgres-container-runtime (ahora ya respaldada por
+ADR-004 y la Constitución actualizada) incluyendo requisitos funcionales y Requisitos
+No Funcionales (RNF) con al menos 4 escenarios BDD (Given / When / Then):
+1. GET /health operativo (200 OK) y comando CLI health: ejecuta SELECT
+1 real sobre la base configurada y responde {"status": "ok", "database":
+"connected"} .
+2. GET /health ante fallo de conectividad (503 Service Unavailable):
+cuando falla el adaptador de persistencia (check_health() retorna False),
+responde 503 con {"status": "error", "database": "unavailable"} .
+3. Selección transparente SQLite / PostgreSQL vía DATABASE_URL :
+postgresql://... selecciona el adaptador PostgreSQL y sqlite:///... (o
+ausencia de la variable, por defecto :memory:) selecciona SQLite para desarrollo local
+y pruebas rápidas sin contenedores.
+4. Orquestación reproducible en 2 contenedores (api + db): Dockerfile con
+uv (python:3.12-slim), .dockerignore limpio, y docker
+compose.yml con servicio db (postgres:16-alpine , volumen persistente y
+healthcheck con pg_isready) y servicio api (DATABASE_URL apuntando
+a db , depends_on con service_healthy y healthcheck sobre
+/health).
+3. Dependencia, Planificación, Tareas, Auditoría e Implementación:
+Agrega el driver PostgreSQL sin ORM aprobado en ADR-004 mediante uv:
+→
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Página 5 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+uv add "psycopg[binary]"
+Ejecuta 
+/speckit.plan , 
+/speckit.tasks , 
+/speckit.implement cubriendo:
+/speckit.analyze y
+src/adapters/outbound/postgres_repository.py : clase
+PostgresIncidentRepository cumpliendo exactamente
+IncidentRepositoryPort usando 
+psycopg (
+%s , 
+dict_row , SQL parametrizado
+INSERT ... ON CONFLICT DO UPDATE , índices y 
+src/adapters/outbound/factory.py :
+check_health() ).
+create_repository(database_url) seleccionando PostgreSQL o SQLite a partir
+de 
+DATABASE_URL .
+src/application/services.py : método 
+check_health() .
+src/adapters/inbound/api/ : 
+HealthResponse y 
+GET /health
+(200/
+503 ).
+src/adapters/inbound/cli.py : comando 
+Dockerfile , 
+health .
+.dockerignore y 
+docker-compose.yml (con ambos servicios
+db y api).
+tests/test_spec_004_runtime_health.py (probando 
+/health 
+/health 
+503 con doble de prueba, 
+200 ,
+create_repository verificando que tanto
+SQLite como PostgreSQL cumplen 
+IncidentRepositoryPort , CLI 
+health y
+estructura de archivos Docker), manteniendo limpias las fronteras en 
+src/domain/ ,
+src/application/ y 
+src/adapters/inbound/ con 
+src/ .
+4. Verificación Local y en Contenedores:
+uv run ruff check
+Ejecuta el análisis estático con Ruff y la suite completa de pruebas en local (corre rápido
+sobre SQLite sin requerir daemon Docker):
+uv run ruff check src/
+uv run pytest -v
+uv run python -m src.adapters.inbound.cli health
+Valida la definición de Docker Compose y, si tienes el daemon Docker activo, levanta ambos
+contenedores (
+db + api) y comprueba 
+http://localhost:8000/health :
+docker compose config -q && echo "Compose OK"
+docker compose up --build
+Página 6 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+(Si tu entorno no cuenta con daemon Docker corriendo, documenta en 
+SDD_LOG.md la
+salida de 
+docker compose config y 
+uv run pytest -v ).
+Reto 3 — Bitácora Crítica de SDD (
+SDD_LOG.md )
+Crea 
+SDD_LOG.md en la raíz de tu repositorio usando exactamente la siguiente plantilla y
+respondiendo con análisis técnico propio (evitando respuestas genéricas):
+Página 7 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+# Bitácora de Desarrollo Guiado por Especificaciones — Semana 2 (`SDD_LOG.md`)
+**Estudiante(s)**: `[Nombre completo]`  
+**Fecha**: `[YYYY-MM-DD]`  
+**Modelos Utilizados en OpenCode (Plan/Razonamiento vs. Build/Implementación)**: `[Ej. 
+Modelo gratuito OpenCode Connect / Modelo de Razonamiento para Clarify y Plan / Modelo 
+rápido para Implement]`--
+## 1. Elicitación con `/speckit.clarify` y Auditoría con `/speckit.analyze`
+### 1.1 Feature `003-incident-lifecycle-sla`- **Ambigüedades y casos borde detectados con `/speckit.clarify`**: `[3+ puntos 
+concretos]`- **Hallazgos o validaciones de `/speckit.analyze` antes de implementar**: `[Resumen]`
+### 1.2 Feature `004-postgres-container-runtime`- **Ambigüedades y RNF aclarados antes de diseñar PostgreSQL/Compose**: `[3+ puntos 
+concretos]`--
+## 2. Comparación Crítica: SDD Manual (Iteración 1) vs. GitHub Spec Kit (Iteración 2 y 
+Retos)--
+| Dimensión Comparada | SDD Manual (Iteración 1: `001`) | GitHub Spec Kit (Iteración 2 y 
+Retos: `002`–`004`) |
+| :--- | :--- | :--- |
+| **Separación *QUÉ* vs. *CÓMO* vs. *TAREAS*** | | |
+| **Gestión de ambigüedades (`/speckit.clarify`)** | | |
+| **Consistencia contra la Constitución (`/speckit.analyze`)** | | |
+| **Riesgo de verbosidad / exceso de Markdown** | | |- **Análisis basado en MartinFowler.com (Birgitta Böckeler)**:
+1. De los tres niveles descritos por Böckeler (**Spec-first**, **Spec-anchored**, 
+**Spec-as-source**), ¿en cuál ubicas este proyecto de *IncidentOps* y por qué?
+2. Böckeler advierte que los *toolkits* SDD pueden generar "montañas de Markdown" 
+difíciles de revisar para un humano. ¿Qué técnicas aplicaste (concisión en 
+`docs/ROADMAP.md`, curaduría en `clarify`/`plan`/`tasks` y pruebas deterministas en 
+`pytest`) para evitar aprobar especificaciones verbosas a ciegas?
+## 3. *Commands* vs. *Agent Skills*, Arquitectura Hexagonal, ADRs y Uso de *Reasoning*- **Diferencia entre *Commands* (`/speckit.*`) y *Agent Skills* (`hexagonal
+architecture`, `bdd-acceptance`, `adr-writer`)**: Explica cómo OpenCode carga las 
+*skills* bajo demanda y por qué fue necesario seguir el orden causal ADR $\rightarrow$ 
+Constitución $\rightarrow$ Hito tanto en clase (`ADR-003` antes de 
+`docs/constitution.md`) como en el Reto 2 (`ADR-004` y actualización de 
+`.specify/memory/constitution.md` antes de especificar e implementar el Hito `004`).- **Valor de la Arquitectura Hexagonal**: Explica cómo compartir `IncidentService` e 
+`IncidentRepositoryPort` facilitó exponer FastAPI, Typer y el adaptador PostgreSQL sin 
+tocar el dominio (y cómo prepara la incorporación de futuros adaptadores).- **Uso intencional de *Reasoning / Extended Thinking* en OpenCode**: ¿En qué comandos 
+(`/speckit.clarify`, `/speckit.plan`, `/speckit.analyze`) aportó mayor valor el 
+razonamiento extendido y en cuáles (`/speckit.implement`) resultó más eficiente un 
+modelo rápido?
+Página 8 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)--
+## 4. Evidencia de Verificación Determinista- **Análisis estático de fronteras hexagonales (`uv run ruff check src/`)**:
+```text
+[Pega aquí la salida de uv run ruff check src/ mostrando All checks passed!]
+```- **Salida completa de `uv run pytest -v`**:
+```text
+[Pega aquí la salida completa de uv run pytest -v con el 100% de las pruebas en PASSED]
+```- **Evidencia de CLI Typer y containerización (`docker compose config` / `docker compose 
+up --build`)**:
+```text
+[Pega aquí la salida de al menos dos subcomandos CLI y de docker compose]
+```
+3. Entregables y Forma de Entrega (Google Classroom)
+La evaluación de la semana revisará de forma conjunta lo desarrollado durante la Práctica
+Guiada de la Semana 2, los retos de este Taller Autónomo y el contenido crítico de
+SDD_LOG.md .
+Cómo entregar:
+1. Asegúrate de tener todos tus cambios confirmados (committed) y subidos (
+git push ) a la
+rama principal de tu repositorio Git (por ejemplo, en GitHub o GitLab), verificando que el
+repositorio sea accesible para el docente (público o con permisos otorgados al docente).
+2. Sube el enlace del repositorio en la tarea correspondiente de Google Classroom.
+Contenido que debe existir en la raíz de tu repositorio entregado:
+1. Memoria Operativa, Roadmap y Constitución: 
+AGENTS.md , 
+docs/ROADMAP.md ,
+docs/constitution.md y la estructura generada por GitHub Spec Kit
+(.specify/memory/constitution.md y 
+.opencode/commands/ ).
+2. Las 3 Agent Skills, Plantilla MADR y ADRs:
+.opencode/skills/hexagonal-architecture/SKILL.md
+.opencode/skills/bdd-acceptance/SKILL.md
+.opencode/skills/adr-writer/SKILL.md
+docs/adr/000-template.md (actualizada al formato MADR estricto)
+docs/adr/003-arquitectura-hexagonal.md
+docs/adr/004-persistencia-postgresql-y-runtime-contenedores.md
+3. Especificaciones SDD (
+001 a 
+004 ):
+specs/001-triage-endpoint-manual.md
+Página 9 de 11
+specs/002-active-incidents-summary/ (spec.md , plan.md ,
+tasks.md)
+specs/003-incident-lifecycle-sla/ (spec.md , plan.md , tasks.md)
+specs/004-postgres-container-runtime/ (spec.md , plan.md ,
+tasks.md)
+4. Código Hexagonal, Configuración Ruff, Pruebas pytest y Contenedores:
+pyproject.toml , uv.lock y reglas jerárquicas en src/domain/ruff.toml ,
+src/application/ruff.toml y src/adapters/inbound/ruff.toml
+src/domain/ (models.py , triage_rules.py , sla_calculator.py)
+src/application/ (ports.py , services.py)
+src/adapters/inbound/ (cli.py y api/{schemas,app}.py)
+src/adapters/outbound/ (sqlite_repository.py ,
+postgres_repository.py , factory.py)
+tests/ (conftest.py , test_spec_001_triage.py ,
+test_spec_002_summary.py , test_spec_003_lifecycle_sla.py ,
+test_spec_004_runtime_health.py) pasando al 100% con uv run pytest 
+v junto con uv run ruff check src/ (All checks passed!)
+Dockerfile , .dockerignore y docker-compose.yml (con servicios db
+PostgreSQL y api)
+5. Bitácora de SDD: SDD_LOG.md diligenciada completamente con tus reflexiones y
+evidencias reales.
+Referencias
+1. GitHub — Spec Kit: Quickstart & Official Guide (Spec-Driven Development Toolkit):
+https://github.github.io/spec-kit/quickstart.html — Instalación de specify-cli y flujo
+oficial /speckit.constitution , /speckit.specify , /speckit.clarify ,
+/speckit.plan , /speckit.tasks , /speckit.analyze y
+/speckit.implement .
+2. Birgitta Böckeler (MartinFowler.com) — Understanding Spec-Driven-Development:
+Kiro, spec-kit, and Tessl:
+https://martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html — Análisis crítico de Spec
+Kit, niveles de madurez (Spec-first, Spec-anchored, Spec-as-source) y riesgos de verbosidad
+excesiva en flujos SDD.
+3. Dan North — Introducing BDD:
+https://dannorth.net/blog/introducing-bdd/ — Artículo fundacional del Behavior-Driven
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Página 10 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Development (BDD): especificación de comportamiento esperado en vocabulario de negocio
+con escenarios Given / When / Then.
+4. Paul Everitt (DeepLearning.AI & JetBrains) — Full Course: Spec-Driven Development
+with Coding Agents:
+https://www.youtube.com/watch?v=hy8UstR2NEg — Constitución del proyecto, contratos BDD
+(
+Given / When / Then ), ciclo Plan  Implement  Verify y Agent Skills.
+→
+→
+5. Boot.dev — Learn AI Coding (with OpenCode):
+https://www.boot.dev/courses/learn-ai-coding — Operación práctica de OpenCode como agent
+harness en terminal, modelos y verificaciones deterministas para evitar code slop.
+6. OpenCode — Official Documentation (Modes, AGENTS.md, Commands, and Agent
+Skills):
+https://opencode.ai/docs — Modos 
+/init , contexto
+operativo en 
+Plan vs. 
+Build , comando 
+AGENTS.md , comandos en 
+.opencode/commands/ y creación de Agent
+Skills en 
+.opencode/skills/ .
+7. Alistair Cockburn — Hexagonal Architecture (Ports and Adapters):
+https://alistair.cockburn.us/hexagonal-architecture/ — Patrón de Puertos y Adaptadores para
+aislar el dominio del negocio y desacoplar interfaces primarias (REST, CLI, futuro MCP) y
+motores de persistencia (SQLite, PostgreSQL).
+8. Agent Skills — Skill Creation Best Practices:
+https://agentskills.io/skill-creation/best-practices — Buenas prácticas oficiales del estándar
+abierto Agent Skills para diseñar 
+SKILL.md concisos, con 
+progresiva (progressive disclosure).
+9. Astral — Ruff: 
+banned-api (
+description precisa y carga
+TID251 ) & Hierarchical Configuration:
+https://docs.astral.sh/ruff/rules/banned-api/ — Validación estática de fronteras de importación
+en Python mediante 
+flake8-tidy-imports (
+TID251 /
+jerárquicas 
+ruff.toml .

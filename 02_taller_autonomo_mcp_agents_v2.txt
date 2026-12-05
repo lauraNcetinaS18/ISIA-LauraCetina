@@ -1,0 +1,608 @@
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Actividad Autónoma — Semana 3: Agente de Triaje
+en LangGraph con Recuperación Semántica,
+Fallback y Exposición MCP
+Caso de Estudio: IncidentOps — Refactorización Agéntica del Motor de Triaje
+(TriageClassifierPort), Recuperación de Incidentes Similares y Verificación en Vivo vía
+MCP
+Repositorio de Trabajo: Tu propio repositorio acumulado desde las Semanas 1 y 2 (trabaja
+siempre desde su raíz).
+Prerrequisito y Modalidad de Trabajo
+Este taller autónomo continúa directamente sobre el repositorio donde finalizaste la
+Práctica Guiada de la Semana 3: ya cuentas con el adaptador primario MCP en
+src/adapters/inbound/mcp_server.py , la configuración local en
+opencode.json , la base vectorial 
+pgvector/pgvector:pg16 en 
+compose.yml , el adaptador 
+embedding-001 , el agente 
+PgVectorIncidentSemanticStore con 
+DuplicateDetectorPort , las reglas estáticas actualizadas en Ruff (
+check src/ ) y la suite de pruebas en 
+Para completar este taller seguirás el orden causal Roadmap (
+→
+(adr-writer)  
+Spec Kit (
+/speckit.tasks  
+docker
+gemini
+LangGraphDuplicateDetector detrás de
+uv run ruff
+tests/ verificada con 
+uv run pytest -v .
+→
+005 )  
+ADR-005
+/speckit.constitution  
+→
+Tubería completa de GitHub
+/speckit.specify  
+→
+→
+/speckit.clarify  
+→
+/speckit.plan 
+/speckit.analyze  
+→
+/speckit.implement ), y
+validarás tu nuevo agente en vivo desde una conversación separada de OpenCode
+→
+conectada a tu servidor MCP, documentando los resultados en 
+TRIAGE_AGENT_LOG.md .
+1. Objetivo de la Actividad
+Refactorizar el motor de triaje de IncidentOps para evolucionar desde la clasificación puramente
+léxica (
+src/domain/triage_rules.py ) hacia una arquitectura desacoplada detrás del
+puerto 
+TriageClassifierPort : implementar 
+LangGraphTriageAgent usando
+LangGraph (
+StateGraph ) y Gemini (
+ChatGoogleGenerativeAI ) con una
+herramienta/nodo de recuperación de incidentes históricos similares sobre
+IncidentSemanticSearchPort (sin playbooks ni runbooks externos), garantizando
+fallback determinista automático hacia 
+RuleBasedTriageClassifier ante errores,
+tiempos agotados o ausencia de credenciales, y exponiendo sus resultados (
+strategy y
+similar_incident_ids ) a través de la API REST, el CLI y el servidor MCP
+incidentops .
+Página 1 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+2. Retos a Desarrollar
+Reto 1 — Gobernanza Arquitectónica: Hito 
+005 , 
+ADR-005 (
+Actualización de Constitución
+Antes de especificar o escribir código de la Feature 
+adr-writer ) y
+005 , actualiza la gobernanza del proyecto
+en orden causal estricto:
+1. Agrega el Hito 
+005 a 
+docs/ROADMAP.md :
+Incorpora una fila concisa para el Hito 
+005 — Triaje Agéntico con Respaldo
+Determinista: sustituir las reglas literales de clasificación de severidad, componente,
+equipo y clave de correlación por un agente inteligente que utilice historial de incidentes
+similares como referencia y preserve el motor determinista como respaldo automático en
+todos los canales (REST, CLI y MCP).
+2. Redacta 
+docs/adr/005-agente-triaje-langgraph-con-fallback.md usando
+tu Agent Skill 
+adr-writer :
+Activa 
+adr-writer en OpenCode y documenta una única decisión arquitectónica
+estructural en formato MADR estricto (
+docs/adr/000-template.md ):
+Contexto: las limitaciones de 
+triage_rules.py frente a reportes parafraseados
+(como 
+INC-3102 en clase), falsos positivos por palabras aisladas (
+negativos de seguridad (
+"hoy" ) y falsos
+IDOR ), frente a la necesidad de mantener disponibilidad
+determinista sin conexión o sin cuota LLM.
+Compara al menos 2 opciones arquitectónicas reales (por ejemplo: Opción A:
+reemplazar 
+triage_rules.py dentro de 
+src/domain/ acoplando
+langchain-google-genai directamente al dominio; Opción B: introducir
+TriageClassifierPort en 
+src/application/ports.py manteniendo
+RuleBasedTriageClassifier en 
+src/domain/ como fallback determinista e
+implementando 
+LangGraphTriageAgent en 
+src/adapters/outbound/
+reutilizando 
+IncidentSemanticSearchPort ).
+Incluye en 
+Reemplaza a que reemplaza parcialmente la restricción de "motor
+de triaje exclusivamente determinista por reglas" de 
+docs/constitution.md
+/ ADR-003 (al convertirlo en baseline y mecanismo de fallback tras un puerto).
+Incluye un diagrama Mermaid exclusivamente estructural de capas y dirección de
+dependencias (sin diagramas 
+if/else algorítmicos).
+3. Actualiza 
+.specify/memory/constitution.md con
+/speckit.constitution :
+Página 2 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Ejecuta 
+/speckit.constitution en OpenCode incorporando la nueva regla aprobada
+en 
+ADR-005 :
+El dominio (
+src/domain/ ) permanece 100% puro y determinista (preservando
+classify_incident_report como fallback y libre de SDKs de LLM, LangGraph o
+MCP).
+Todo clasificador con IA reside en 
+src/adapters/outbound/ implementando
+TriageClassifierPort con fallback determinista garantizado y pruebas
+automatizadas 100% offline mediante dobles de prueba.
+Reto 2 — Feature 
+005-langgraph-triage-agent con GitHub Spec Kit
+(s
+pecs/005-langgraph-triage-agent/ )
+Recorre la tubería completa de GitHub Spec Kit (
+/speckit.specify 
+/speckit.clarify  
+→
+/speckit.plan  
+→
+/speckit.tasks 
+→
+→
+/speckit.analyze  
+Hito 
+005 :
+→
+/speckit.implement ) para el requerimiento de negocio del
+"Cuando llegue un reporte de incidente (ya sea para triaje directo o para registro completo),
+queremos que el sistema entienda el problema real incluso si no usa palabras clave literales,
+consulte incidentes pasados parecidos como referencia de contexto y nunca deje de
+responder aunque falle el servicio de IA."
+1. Especificación y Clarificación (
+/speckit.specify  
+Apóyate en tu skill 
+bdd-acceptance para redactar 
+→
+/speckit.clarify ):
+specs/005-langgraph
+triage-agent/spec.md en lenguaje de negocio y ejecuta 
+/speckit.clarify
+(idealmente con un modelo de Reasoning) para fijar estas reglas exactas:
+Campos de salida enriquecidos en 
+TriageResult y respuestas HTTP/CLI/MCP:
+Se agregan 
+strategy: str = "heuristic" (valores esperados:
+"langgraph_agent" o 
+"heuristic_fallback" ) y
+similar_incident_ids: list[str] (o tupla en dominio convertida a lista en
+JSON, con los IDs recuperados como referencia, máximo 3).
+Compatibilidad hacia atrás: cualquier contrato previo de la Semana 2 y de la Práctica
+Guiada de la Semana 3 debe seguir funcionando sin romper pruebas existentes.
+Uso de recuperación semántica como herramienta de contexto (sin playbooks):
+Antes de clasificar, el agente consulta 
+IncidentSemanticSearchPort
+(buscando en el historial de incidentes registrados, tanto abiertos como resueltos,
+only_open=False , 
+limit=3 , 
+min_similarity=0.45 ) mediante una
+herramienta/nodo dedicado (
+retrieve_similar_incidents ) para inspirar
+Página 3 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+component , 
+recommended_team y 
+consistente con el historial.
+duplicate_group_key de forma
+Si la búsqueda semántica está vacía o falla, el agente continúa clasificando igualmente
+con el texto del reporte sin abortar.
+Regla estricta de Fallback Determinista:
+Si falta 
+GEMINI_API_KEY , el proveedor retorna error/timeout, o el grafo produce un
+resultado fuera de los literales válidos (
+SeverityLevel , 
+TeamName ),
+LangGraphTriageAgent invoca automáticamente a
+RuleBasedTriageClassifier (
+classify_incident_report ) y retorna
+strategy="heuristic_fallback" .
+Validación de entradas:
+Se mantiene rechazo de 
+en API, exit 
+incident_id o 
+raw_text vacíos/solo espacios (
+1 en CLI, error controlado en MCP).
+Verifica que 
+422
+specs/005-langgraph-triage-agent/spec.md contenga al menos
+5 escenarios BDD (
+Given / When / Then ):
+1. Triaje agéntico de reporte parafraseado: reporte sin 
+"502" ni 
+"urgente" (p.
+ej. caída total de cobros en checkout) clasificado correctamente como 
+P0 , 
+gateway , 
+Backend-Core y 
+strategy="langgraph_agent" .
+payments
+2. Enriquecimiento con incidentes históricos similares: al existir incidentes previos
+similares en el índice semántico, la herramienta de recuperación los consulta y devuelve
+sus IDs en 
+similar_incident_ids coherentes con la clasificación.
+3. Fallback automático ante fallo o ausencia de credenciales: ante error del modelo
+Gemini o 
+GEMINI_API_KEY ausente, la clasificación degrada silenciosamente a
+RuleBasedTriageClassifier retornando
+strategy="heuristic_fallback" y resultado válido.
+4. Rechazo de entradas vacías o inválidas: entradas en blanco siguen siendo rechazadas
+antes de invocar al agente o al almacenamiento.
+5. Paridad multi-adaptador (REST, CLI y MCP): 
+POST
+/api/v1/incidents/triage , CLI 
+triage y las herramientas MCP
+triage_incident y 
+create_incident invocan el mismo
+IncidentService y exponen 
+strategy y 
+similar_incident_ids .
+2. Planificación, Tareas, Auditoría e Implementación (
+/speckit.plan 
+/speckit.tasks  
+→
+/speckit.analyze  
+→
+→
+/speckit.implement ):
+Respeta estrictamente 
+.specify/memory/constitution.md , 
+ADR-005 y tu skill
+hexagonal-architecture :
+Página 4 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Dominio (
+src/domain/models.py ): extender 
+TriageResult con
+strategy: str = "heuristic" y 
+similar_incident_ids: tuple[str,
+...] = () (conservando valores por defecto para compatibilidad con Semana 1 y
+Semana 2).
+Aplicación (
+src/application/ports.py y
+src/application/services.py ):
+Definir 
+TriageClassifierPort (
+classify(incident_id: str,
+raw_text: str) -> TriageResult ).
+Inyectar 
+triage_classifier: Optional[TriageClassifierPort] =
+None en 
+IncidentService.__init__ (si es 
+None , delega en
+classify_incident_report como hasta ahora; tanto 
+triage_incident
+como 
+create_incident usan este clasificador).
+Adaptador de Salida
+(src/adapters/outbound/langgraph_triage_agent.py y
+factory.py ):
+RuleBasedTriageClassifier : adapta 
+classify_incident_report
+devolviendo 
+strategy="heuristic_fallback" (o 
+modo).
+"heuristic" según
+LangGraphTriageAgent : grafo LangGraph (
+StateGraph ) con nodos
+retrieve_similar_incidents (herramienta/consulta al
+IncidentSemanticSearchPort ), 
+reason_triage
+(ChatGoogleGenerativeAI con 
+.with_structured_output(...) y
+prompt con criterios de severidad 
+P0–P3 , componentes y equipos válidos de
+IncidentOps) y 
+fallback_rule_based mediante aristas condicionales.
+Actualizar 
+create_incident_service() en 
+factory.py para inyectar
+LangGraphTriageAgent cuando exista 
+GEMINI_API_KEY (y
+RuleBasedTriageClassifier cuando falte).
+Adaptadores Primarios (
+src/adapters/inbound/ ):
+Actualizar 
+TriageResponse y 
+IncidentCreatedResponse en
+api/schemas.py , 
+api/app.py , 
+cli.py y 
+(triage_incident y 
+mcp_server.py
+create_incident ) para incluir 
+strategy
+(triage_strategy en creación) y 
+similar_incident_ids , actualizando
+también los docstrings detallados de ambas herramientas MCP para documentar
+esos nuevos campos de salida, el rol de la memoria semántica y el comportamiento de
+fallback determinista ante errores.
+Pruebas BDD 100% offline (
+tests/test_spec_005_triage_agent.py ):
+Página 5 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Implementar los 5 escenarios BDD usando un doble en memoria de
+IncidentSemanticSearchPort y un LLM falso determinista (sin red ni Docker),
+validando también la paridad directa sobre 
+mcp_server.py .
+Ejecuta 
+/speckit.tasks , audita con 
+/speckit.analyze , implementa con
+/speckit.implement y verifica en terminal:
+uv run ruff check src/
+uv run pytest -v
+(Recuerda probar que 
+uv run ruff check src/ siga reportando 
+passed! — cero imports de 
+langgraph , 
+langchain_* o 
+All checks
+mcp en
+src/domain/ o 
+src/application/ ).
+Reto 3 — Prueba en Vivo vía MCP en Conversación Separada de OpenCode y
+Bitácora (
+TRIAGE_AGENT_LOG.md )
+En este reto comprobarás tu sistema completo en condiciones reales de integración (OpenCode
+MCP Server 
+↔ ↔
+incidentops  
+LangGraphTriageAgent +
+LangGraphDuplicateDetector  
+↔
+pgvector + Gemini) desde una conversación
+independiente a la sesión donde programaste el código.
+1. Prepara el entorno en vivo:
+Levanta PostgreSQL con 
+pgvector (
+docker compose up -d db ) y carga tu
+.env en la terminal (
+set -a; source .env; set +a ).
+Confirma que 
+opencode.json apunta correctamente al servidor local 
+y propaga 
+DATABASE_URL , 
+GEMINI_API_KEY , 
+GEMINI_EMBEDDING_MODEL .
+incidentops
+GEMINI_MODEL y
+Inicia una nueva conversación limpia de OpenCode (por ejemplo ejecutando
+opencode en una terminal limpia o usando 
+/new ) y verifica con 
+incidentops aparece connected.
+/mcp que
+2. Ejecuta la batería de 6 casos de prueba a través del servidor MCP: En esa conversación
+separada de OpenCode, instruye al asistente a invocar únicamente las herramientas MCP
+de 
+incidentops sobre estos 6 casos (registrando los primeros para poblar memoria
+semántica en 
+pgvector y probando tanto 
+create_incident como
+triage_incident ):
+Caso 1 (Caída crítica con palabras clave): 
+create_incident — "URGENTE: El
+gateway de pagos devuelve HTTP 502 Bad Gateway en todas las transacciones con tarjeta."
+Página 6 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Caso 2 (Parafraseado sin palabras clave — prueba de fuego vs.
+triage_rules.py ): 
+create_incident — "Los usuarios no logran finalizar
+compras con tarjeta en el checkout de la tienda web; toda la facturación está caída desde
+hace 15 minutos."
+Caso 3 (Falso positivo clásico por palabra 
+"hoy" ): 
+triage_incident — "Mi
+usuario personal quedó bloqueado tras 3 intentos fallidos y necesito entrar hoy mismo para
+descargar mi certificado." (La regla vieja lo marcaba 
+P0 ; verifica si el agente asigna 
+Security-IAM ).
+Caso 4 (Falla de seguridad crítica sin palabra 
+"urgente" / 
+"502" ):
+P2 y
+triage_incident — "Al cambiar el parámetro tenant_id en el endpoint de facturas PDF
+se muestran documentos financieros de otras empresas." (La regla vieja lo marcaba 
+P3 ;
+verifica si el agente detecta 
+P0 / P1 y 
+Security-IAM o 
+Backend-Core ).
+Caso 5 (Consulta enriquecida por incidente histórico similar): 
+triage_incident
+— "Sigue fallando el cobro en carrito para clientes retail, mismo síntoma en checkout."
+(Verifica que 
+similar_incident_ids incluya los IDs de los Casos 1/2 en
+pgvector ).
+Caso 6 (Prueba de Fallback determinista en vivo): En una nueva sesión o subproceso
+sin 
+GEMINI_API_KEY (p. ej. 
+GEMINI_API_KEY="" uv run python -m
+src.adapters.inbound.cli triage ... o invocando el servidor MCP sin clave),
+verifica que la aplicación no falla y responde con
+strategy="heuristic_fallback" .
+3. Documenta la evidencia y análisis crítico en 
+TRIAGE_AGENT_LOG.md : Crea
+TRIAGE_AGENT_LOG.md en la raíz de tu repositorio usando exactamente la siguiente
+plantilla y respondiendo con tus salidas reales y análisis propio:
+Página 7 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+# Bitácora de Agentes, RAG Semántico y MCP — Semana 3 (`TRIAGE_AGENT_LOG.md`)
+**Estudiante(s)**: `[Nombre completo]`  
+**Fecha**: `[YYYY-MM-DD]`  
+**Modelo Gemini Utilizado (`GEMINI_MODEL` / `GEMINI_EMBEDDING_MODEL`)**: `[Ej. gemini
+3.5-flash-lite / gemini-embedding-001]`--
+## 1. Comparación Empírica: Reglas Deterministas vs. Agente LangGraph de Triaje (Casos 
+1–6 vía MCP)
+| Caso | Descripción Resumida | Clasificación Esperada | Salida `triage_rules.py` 
+(Heurística) | Salida `LangGraphTriageAgent` (vía MCP) | `strategy` & 
+`similar_incident_ids` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **1** | 502 gateway de pagos | | | | |
+| **2** | Checkout caído sin `"502"` | | | | |
+| **3** | Cuenta personal bloqueada `"hoy"` | | | | |
+| **4** | Fuga entre empresas (`tenant_id`) | | | | |
+| **5** | Cobro en carrito (similitud histórica) | | | | |
+| **6** | Ejecución sin `GEMINI_API_KEY` (*Fallback*) | | | | |--
+## 2. Arquitectura Agéntica, Recuperación Semántica y MCP--
+## 3. Evidencia de Verificación
+1. **MCP como Adaptador Primario Hexagonal**: Explica cómo se integró 
+`src/adapters/inbound/mcp_server.py` sobre `IncidentService` sin duplicar lógica de 
+negocio ni contaminar `src/domain/`, y por qué el transporte `stdio` exige enviar logs 
+únicamente a `sys.stderr`.
+2. **RAG sobre Historial de Incidentes vs. Búsqueda Pura**: Explica qué aportó la 
+herramienta/nodo `retrieve_similar_incidents` sobre `pgvector` dentro del Agente de 
+Triaje, y compárala con el patrón *Retrieve + Verify* del Agente de Duplicados visto en 
+la Práctica Guiada.
+3. **Resiliencia y *Fallback* Determinista**: ¿Qué riesgos operativos mitiga conservar 
+`RuleBasedTriageClassifier` detrás de `TriageClassifierPort` cuando se opera con APIs 
+gratuitas de Gemini?
+4. **Orden Causal (`ADR-005` $\rightarrow$ Constitución $\rightarrow$ Spec Kit)**: 
+Resume qué ambigüedades resolvió `/speckit.clarify` y qué validó `/speckit.analyze` 
+antes de implementar `005-langgraph-triage-agent`.
+### 3.1 Análisis Estático (`uv run ruff check src/`) y Suite de Pruebas (`uv run pytest -v`)
+```text
+[Pega aquí la salida completa de uv run ruff check src/ y uv run pytest -v con el 100% 
+en PASSED]
+```
+### 3.2 Conexión `/mcp` y Respuestas en Conversación Separada de OpenCode
+```text
+[Pega aquí la captura en texto del comando /mcp mostrando incidentops conectado y 
+Página 8 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+extractos reales de las respuestas JSON obtenidas para los Casos 2, 3, 4, 5 y 6]
+```
+3. Entregables y Forma de Entrega (Google Classroom)
+La evaluación de la semana revisará de forma conjunta lo desarrollado durante la Práctica
+Guiada de la Semana 3, los retos de este Taller Autónomo y la bitácora
+TRIAGE_AGENT_LOG.md .
+Cómo entregar:
+1. Verifica que 
+.env y archivos locales 
+hayas subido tu 
+*.db estén ignorados por 
+.gitignore y no
+GEMINI_API_KEY al historial de Git.
+2. Haz commit y 
+git push de todos tus cambios a la rama principal de tu repositorio Git
+(accesible para el docente).
+3. Sube el enlace del repositorio en la tarea correspondiente de Google Classroom.
+Contenido que debe existir en la raíz de tu repositorio entregado:
+1. Gobernanza y Especificación (
+005 ):
+docs/ROADMAP.md actualizado con el Hito 
+005
+docs/adr/005-agente-triaje-langgraph-con-fallback.md (formato MADR
+estricto)
+.specify/memory/constitution.md actualizado con
+/speckit.constitution
+specs/005-langgraph-triage-agent/ (
+plan.md , 
+tasks.md 
+[x] )
+2. Configuración MCP, Ruff y Entorno:
+opencode.json (con 
+"mcp" apuntando a
+spec.md con  escenarios BDD,
+≥5
+src.adapters.inbound.mcp_server usando 
+{env:...} sin secretos
+embebidos)
+.env.example (plantilla sin secretos reales) y 
+pgvector/pgvector:pg16
+pyproject.toml , 
+docker-compose.yml actualizado a
+uv.lock y reglas jerárquicas
+src/{domain,application,adapters/inbound}/ruff.toml bloqueando
+librerías externas (
+mcp , 
+langgraph , 
+langchain_* , 
+pgvector )
+3. Código Hexagonal de Semana 3 y Pruebas:
+src/domain/models.py (
+SimilarIncidentMatch ,
+DuplicateDetectionResult , 
+TriageResult extendido)
+Página 9 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+src/application/ports.py (
+IncidentSemanticSearchPort ,
+DuplicateDetectorPort , 
+TriageClassifierPort ) y
+src/application/services.py
+src/adapters/outbound/ (
+pgvector_semantic_store.py ,
+langgraph_duplicate_detector.py , 
+langgraph_triage_agent.py ,
+factory.py )
+src/adapters/inbound/mcp_server.py (adaptador primario MCP) junto con
+api/ y 
+cli.py actualizados
+tests/ incluyendo 
+test_week3_mcp_and_dedup_agent.py y
+test_spec_005_triage_agent.py pasando al 100% con 
+uv run ruff check src/ (
+All checks passed! )
+4. Bitácora de Evidencia: 
+uv run pytest -v y
+TRIAGE_AGENT_LOG.md diligenciada completamente con los 6
+casos verificados vía MCP en OpenCode.
+Referencias
+1. Model Context Protocol — Architecture Overview:
+https://modelcontextprotocol.io/docs/concepts/architecture — Arquitectura cliente–host
+servidor, transporte 
+stdio y herramientas MCP.
+2. *Model Context Protocol — Official Python SDK (
+MCPServer ):*
+https://github.com/modelcontextprotocol/python-sdk — Implementación de servidores MCP en
+Python con 
+MCPServer (
+mcp v2).
+3. *OpenCode — MCP Servers (
+opencode.json ):*
+https://opencode.ai/docs/mcp-servers/ — Registro de servidores locales 
+"local" , interpolación 
+{env:VAR} y comando 
+"type":
+/mcp .
+4. LangGraph — Official Documentation:
+https://langchain-ai.github.io/langgraph/ — Construcción de grafos de estado
+(
+StateGraph ), aristas condicionales y manejo de respaldo (fallback).
+5. Anthropic Engineering — Building Effective Agents:
+https://www.anthropic.com/engineering/building-effective-agents — Criterios de diseño para
+agentes simples, uso de herramientas y resiliencia.
+6. *Google AI for Developers — Gemini API Embeddings (
+gemini-embedding-001 ):*
+https://ai.google.dev/gemini-api/docs/embeddings — Modelo 
+gratuito y reducción 
+output_dimensionality .
+7. LangChain — 
+gemini-embedding-001
+langchain-google-genai Integration:
+https://python.langchain.com/docs/integrations/providers/google/ — Uso de
+Página 10 de 11
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+ChatGoogleGenerativeAI (salida estructurada) y
+GoogleGenerativeAIEmbeddings .
+8. *pgvector — 
+pgvector-python (
+psycopg + 
+register_vector ):*
+https://github.com/pgvector/pgvector-python — Extensión 
+register_vector(conn) en 
+vector ,
+psycopg v3 y operadores de distancia coseno

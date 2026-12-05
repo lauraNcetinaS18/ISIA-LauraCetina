@@ -1,0 +1,603 @@
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Sesión Práctica Guiada — Semana 3
+Duración: 2 Horas (120 minutos en vivo, liderados por el docente)
+Caso de Estudio: IncidentOps — Adaptador Primario MCP (
+MCPServer ), Búsqueda Semántica con
+pgvector y Agente de Duplicados con LangGraph
+Repositorio de Trabajo: Tu propio repositorio de IncidentOps acumulado desde las Semanas 1 y 2 (trabajarás
+siempre desde su carpeta raíz).
+0. Prerrequisitos Pre-Clase (Completar antes de iniciar los 120 minutos)
+Para aprovechar al máximo la sesión guiada de 2 horas, verifica que tu entorno de la Semana 2 esté operativo y
+que tengas lista tu credencial gratuita de Gemini:
+1. Verifica tu repositorio heredado al cierre de la Semana 2: Desde la raíz de tu repositorio local de
+IncidentOps:
+uv sync
+uv run ruff check src/
+uv run pytest -v
+docker compose config -q && echo "Compose OK"
+Debes obtener 
+All checks passed! en Ruff y las 18 pruebas en 
+PASSED en 
+2. Genera tu clave gratuita de Google AI Studio (
+GEMINI_API_KEY ):
+Ingresa a 
+pytest .
+https://aistudio.google.com/apikey y crea una API key en el nivel gratuito (Free Tier).
+Verifica qué modelos Flash gratuitos aparecen activos en tu cuenta en Google AI Studio (por ejemplo
+gemini-3.5-flash-lite o el modelo Flash vigente) y el modelo de embeddings 
+embedding-001 .
+gemini
+Regla de seguridad: nunca hagas commit de tu clave en el repositorio. Verifica que 
+.env figure en
+.gitignore antes de guardar variables locales.
+3. Verifica Docker y OpenCode:
+docker --version
+opencode --version
+Agenda de la Sesión (120 minutos)
+Página 1 de 10
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Bloque Tiempo Actividad Práctica en Vivo
+Bloque 0: Introducción
+Conceptual
+Bloque 1: Adaptador
+Primario MCP y Falla
+Heurística
+15 min
+40 min
+Arquitecturas agénticas (flujos deterministas vs. grafos de estado en LangGraph),
+Retrieval semántico vs. heurísticas léxicas, y Model Context Protocol (MCP)
+como tercer adaptador primario hexagonal conectado a OpenCode.
+1.1 Instalación de 
+mcp[cli] y actualización de reglas estáticas en Ruff (10 min)
+1.2 Implementación de 
+IncidentService (15 min)
+1.3 Registro en 
+opencode.json , prueba con 
+Bloque 2: 
+pgvector +
+gemini-embedding-001 +
+Agente LangGraph de
+Duplicados
+55 min
+src/adapters/inbound/mcp_server.py (
+MCPServer ) sobre
+/mcp , precarga de
+data/sample_incidents.json vía MCP y demostración en vivo del fallo de
+duplicate_group_key con incidentes parafraseados (15 min)
+2.1 Evolución de 
+docker-compose.yml a 
+pgvector/pgvector:pg16 , 
+dependencias (
+langgraph , 
+langchain-google-genai , 
+.env y
+pgvector ) (10 min)
+2.2 Puertos 
+IncidentSemanticSearchPort y 
+DuplicateDetectorPort + adaptador
+PgVectorIncidentSemanticStore (15 min)
+2.3 Agente 
+LangGraphDuplicateDetector (
+retrieve_candidates  
+condicional  
+→
+verify_duplicates / 
+→
+arista
+fallback_heuristic ) conectado a
+IncidentService.create_incident (20 min)
+2.4 Verificación offline (
+uv run ruff check src/ y 
+uv run pytest -v ) y prueba en
+vivo por MCP en OpenCode con duplicado real y falso positivo (10 min)
+Bloque 3: Plenaria de
+Cierre
+10 min
+Análisis de los límites de la similitud coseno pura, rol del fallback determinista y
+contraste con la deuda técnica restante en 
+src/domain/triage_rules.py .
+Bloque 0 (15 min) — Introducción Conceptual: MCP, Búsqueda Semántica y
+LangGraph
+En esta apertura en vivo conectaremos tres conceptos centrales sobre el mismo sistema IncidentOps:
+1. MCP (Model Context Protocol) como Tercer Adaptador Primario:
+En la Semana 2 construiste una Arquitectura Hexagonal con dos adaptadores primarios: FastAPI (
+Typer (
+CLI ), ambos delegando en 
+IncidentService .
+HTTP ) y
+Un servidor MCP es exactamente un tercer adaptador primario orientado a clientes de IA (Hosts como
+OpenCode): expone capacidades de 
+IncidentService como Tools tipadas sobre transporte estándar
+(stdio) mediante JSON-RPC.
+Los docstrings son parte del contrato MCP: el Host LLM descubre cada herramienta leyendo su firma
+tipada y su docstring (publicado como 
+description en 
+tools/list ). Por ello, una descripción vaga
+de una línea induce errores de uso: cada herramienta debe documentar con detalle qué hace, sus
+argumentos, la estructura de su salida y los errores posibles.
+Regla crítica de 
+stdio : en transporte local 
+stdio , el servidor intercambia tramas JSON-RPC por
+stdout . Cualquier 
+print(...) o log enviado a 
+diagnóstica debe ir exclusivamente a 
+sys.stderr .
+stdout corrompe el protocolo; toda traza
+2. Por qué la búsqueda semántica pura no basta para detectar duplicados:
+En la Semana 2, 
+create_incident detecta duplicados comparando igualdad exacta sobre
+duplicate_group_key (ej. 
+payments-gateway:http-502-outage ). Si un usuario reporta
+"Los clientes no logran finalizar compras con tarjeta en el checkout" sin mencionar 
+"pasarela" , la heurística falla (falso negativo).
+"502" ni
+Si reemplazamos la heurística únicamente por un umbral de similitud coseno en 
+pgvector , aparece el
+problema inverso (falso positivo): "Timeout en pool de conexiones de Redis durante el checkout" y "Redis
+Página 2 de 10
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+quedó sin memoria y está rechazando tokens de sesión" tienen alta similitud vectorial, pero son incidentes
+con causa raíz distinta.
+3. Agente en LangGraph (
+StateGraph ) sobre Fronteras Hexagonales:
+En lugar de un único llamado ciego a un LLM o un umbral fijo de similitud, diseñamos un grafo de estados
+detrás de un puerto secundario (
+DuplicateDetectorPort ):
+1. Recupera candidatos abiertos similares desde 
+pgvector .
+2. Cortocircuita sin llamar al LLM cuando no hay candidatos cercanos (ahorro de tokens y latencia).
+3. Invoca a Gemini con salida estructurada solo cuando existen candidatos ambiguos para decidir si
+comparten causa raíz o si es un falso positivo.
+4. Ejecuta fallback automático a 
+HeuristicDuplicateDetector ante fallos de red o ausencia de
+GEMINI_API_KEY .
+Bloque 1 (40 min) — Adaptador Primario MCP (
+OpenCode
+MCPServer ) y Conexión con
+En esta práctica guiada trabajaremos con el flujo ágil OpenCode 
+→
+Plan  
+Build (reservando la tubería
+completa de GitHub Spec Kit y el próximo ADR formal para tu trabajo autónomo).
+1.1 Dependencias MCP y Endurecimiento de Fronteras en Ruff (10 min)
+1. Desde la raíz de tu repositorio, instala el SDK oficial de MCP:
+uv add "mcp[cli]"
+2. Abre 
+src/domain/ruff.toml , 
+src/application/ruff.toml y
+src/adapters/inbound/ruff.toml y asegúrate de bloquear cualquier fuga hacia capas internas (en
+→
+Plan  
+Build puedes pedirle a OpenCode aplicarlo de forma consistente):
+En 
+src/domain/ruff.toml y 
+src/application/ruff.toml , añade a 
+[lint.flake8
+tidy-imports.banned-api] las nuevas librerías externas que agregaremos en esta semana:
+"mcp" , 
+"langgraph" , 
+"langchain_core" , 
+"pgvector" .
+En 
+"langchain_google_genai" y
+src/adapters/inbound/ruff.toml , prohíbe también importar 
+"langgraph" ,
+"langchain_core" , 
+"langchain_google_genai" y 
+"pgvector" , y restringe el uso directo
+de adaptadores concretos de salida (
+pgvector_semantic_store ,
+langgraph_duplicate_detector , 
+langgraph_triage_agent ) para forzar la composición
+desde 
+src/adapters/outbound/factory.py .
+1.2 Creación de 
+src/adapters/inbound/mcp_server.py (15 min)
+1. Cambia a Modo 
+Plan en OpenCode y envía este prompt de diseño:
+Página 3 de 10
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Lee `AGENTS.md`, `.specify/memory/constitution.md`, `src/application/services.py`, 
+`src/adapters/outbound/factory.py` y `src/adapters/inbound/cli.py`.
+NO edites archivos todavía. Propón el diseño conciso de un tercer adaptador primario MCP en 
+`src/adapters/inbound/mcp_server.py` usando el SDK oficial de MCP v2 (`from mcp.server import 
+MCPServer`) que:
+1. Delegue exclusivamente en `IncidentService` (inyectado desde `create_incident_service()` o 
+`create_repository()` en `src/adapters/outbound/factory.py`), sin importar `sqlite3`, `psycopg`, 
+`pgvector` ni librerías de agentes.
+2. Envíe cualquier log diagnóstico exclusivamente a `sys.stderr` (nunca `print` a `stdout`).
+3. Exponga las herramientas `@mcp.tool()` equivalentes a los casos de uso actuales:- `triage_incident(incident_id: str, raw_text: str) -> dict`- `create_incident(title: str, raw_text: str, incident_id: str | None = None, created_at: str | 
+None = None) -> dict`- `get_active_incidents_summary(component: str | None = None, reference_time: str | None = None) -> 
+dict`- `evaluate_incident_sla(incident_id: str, reference_time: str | None = None) -> dict`- `check_health() -> dict`
+4. Redacte **docstrings verbosos y detallados (nunca de una sola línea)** en cada función decorada con 
+`@mcp.tool()`, ya que el cliente LLM los usa para decidir cuándo y cómo invocar cada herramienta. Cada 
+docstring debe especificar:- **Funcionamiento y efectos**: qué hace la herramienta, cuándo usarla y si solo consulta o 
+persiste/modifica estado.- **Argumentos (`Args`)**: descripción de cada parámetro, valores esperados, formato (p. ej. fecha 
+ISO 8601) y comportamiento cuando un opcional es `None`.- **Salida (`Returns`)**: estructura y campos clave del diccionario JSON retornado.- **Errores posibles (`Errors` / `Raises`)**: validaciones de entradas vacías, fechas inválidas, 
+incidente inexistente (`404`) o fallos de conexión a base de datos.
+5. Ejecute `mcp.run()` (transporte `stdio` por defecto) en `if __name__ == "__main__":`.
+2. Revisa que 
+mcp_server.py reutilice 
+IncidentService con la misma serialización JSON limpia que el
+CLI, cero 
+print() hacia 
+stdout y docstrings completos (funcionamiento, argumentos, salida y
+errores) en todas las herramientas 
+@mcp.tool() (si el plan propuso docstrings de una sola línea,
+exígele ampliarlos antes de aprobar). Cambia a Modo 
+Build e impleméntalo (actualizando 
+si es necesario para centralizar la construcción de 
+factory.py
+IncidentService , y agregando una prueba unitaria
+inicial de las funciones del servidor MCP con repositorio en memoria).
+3. Ejecuta verificación rápida en terminal:
+uv run ruff check src/
+uv run pytest -v
+1.3 Registro en 
+opencode.json y Demostración de la Falla Heurística (15 min)
+1. Crea 
+opencode.json (o 
+opencode.jsonc ) en la raíz de tu repositorio usando el formato nativo de
+OpenCode (
+"mcp" con 
+"type": "local" , 
+"command" como arreglo completo). Para esta primera
+prueba local antes de levantar Docker o integrar Gemini, solo necesitas configurar 
+apuntando directamente a 
+"sqlite:///./incidentops_dev.db" :
+"DATABASE_URL"
+Página 4 de 10
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+{
+}
+"$schema": "https://opencode.ai/config.json",
+"mcp": {
+"incidentops": {
+"type": "local",
+"enabled": true,
+"command": [
+"uv",
+"run",
+"--no-sync",
+"python",
+"-m",
+"src.adapters.inbound.mcp_server"
+],
+"environment": {
+"DATABASE_URL": "sqlite:///./incidentops_dev.db"
+}
+}
+}
+(Nota: Colocar 
+"sqlite:///./incidentops_dev.db" directamente en 
+opencode.json /
+opencode.jsonc garantiza que las herramientas MCP compartan persistencia entre llamadas sin
+depender de un 
+export previo en la shell ni caer en 
+:memory: en procesos efímeros. En el Bloque 2
+reemplazaremos este valor por 
+"{env:DATABASE_URL}" y añadiremos las variables de Gemini mediante
+interpolación 
+{env:...} sin escribir claves reales en el archivo).
+2. Abre (o reinicia, si ya tenías uno abierto) una sesión de OpenCode en la raíz de tu repositorio y verifica el
+estado del servidor ejecutando:
+/mcp
+Confirma que 
+incidentops aparece conectado (connected) con sus 5 herramientas registradas.
+3. Puebla la base de datos inicial con los incidentes de prueba: Como 
+incidentops_dev.db recién
+creada arranca vacía, carga primero los incidentes base para comprobar la persistencia entre llamadas MCP y
+observar cómo opera la heurística actual cuando hay coincidencias literales:
+Lee `data/sample_incidents.json` y registra cada uno de esos incidentes usando exclusivamente la 
+herramienta MCP `create_incident` de `incidentops`. Luego verifica con `get_active_incidents_summary` 
+cuántos incidentes quedaron persistidos.
+Observa en la salida que reportes con palabras clave idénticas (por ejemplo 
+1001 , ambos con 
+"502" y 
+INC-1006 respecto a 
+INC
+"tarjeta" ) sí se marcan como duplicados léxicos en esta base ya poblada.
+4. Prueba en vivo el fallo de la heurística de duplicados pidiéndole a OpenCode usar las herramientas de
+incidentops :
+Usa exclusivamente las herramientas MCP de `incidentops` para ejecutar estos dos registros 
+secuenciales y muéstrame la respuesta JSON exacta de cada uno:
+1. create_incident(incident_id="INC-3101", title="Error 502 en pasarela de pagos", raw_text="URGENTE: 
+El gateway de pagos devuelve HTTP 502 Bad Gateway en cobros con tarjeta.")
+2. create_incident(incident_id="INC-3102", title="Fallo al finalizar compra en checkout", 
+raw_text="Los clientes reportan que no pueden completar compras con tarjeta en la tienda web desde 
+hace 10 minutos.")
+Página 5 de 10
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Observa el problema real: 
+INC-3101 queda clasificado con 
+duplicate_group_key="payments
+gateway:http-502-outage" y sí se detecta como duplicado de los reportes previos con 
+(INC-1001 , 
+INC-1006 ), mientras que 
+"502"
+INC-3102 (que describe el mismo incidente con otras
+palabras, sin 
+"502" ) recibe 
+is_duplicate: false y 
+duplicate_of: [] .
+Bloque 2 (55 min) — 
+pgvector , 
+gemini-embedding-001 y Agente
+LangGraph de Duplicados
+Ahora resolveremos esa falla combinando búsqueda semántica en 
+pgvector y un agente LangGraph
+detrás de puertos hexagonales limpios.
+2.1 Infraestructura 
+pgvector , Variables de Entorno y Dependencias (10 min)
+1. Instala las librerías del bloque en tu entorno 
+uv :
+uv add langgraph langchain-google-genai pgvector
+2. Configura tus variables de entorno locales creando 
+(ignorado por Git — confirma que 
+.env.example (versionable, sin secretos) y 
+.env y 
+*.db estén en 
+.gitignore ):
+DATABASE_URL=postgresql://incidentops:incidentops@localhost:5432/incidentops
+GEMINI_API_KEY=tu_api_key_de_google_ai_studio
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+.env
+Carga las variables en tu sesión de terminal antes de ejecutar servidores o Docker (por ejemplo con 
+source .env; set +a ), y actualiza el bloque 
+"environment" en 
+opencode.json (o
+opencode.jsonc ) para reemplazar 
+"sqlite:///./incidentops_dev.db" por 
+"
+set -a;
+{env:DATABASE_URL}" y agregar las variables de Gemini mediante interpolación 
+escribas claves reales en el archivo):
+"environment": {
+"DATABASE_URL": "{env:DATABASE_URL}",
+"GEMINI_API_KEY": "{env:GEMINI_API_KEY}",
+"GEMINI_MODEL": "{env:GEMINI_MODEL}",
+"GEMINI_EMBEDDING_MODEL": "{env:GEMINI_EMBEDDING_MODEL}"
+}
+{env:...} (nunca
+3. Actualiza 
+docker-compose.yml (en Modo 
+Plan  
+Cambia la imagen del servicio 
+→
+Build o directamente en tu editor):
+db de 
+postgres:16-alpine a 
+pgvector/pgvector:pg16 .
+Expón el puerto 
+"5432:5432" en 
+db para que tanto la API en contenedor como tu servidor MCP local
+(uv run ...) puedan conectarse a 
+localhost:5432 .
+Pasa 
+GEMINI_API_KEY , 
+GEMINI_MODEL y 
+GEMINI_EMBEDDING_MODEL al servicio 
+4. Levanta el contenedor de base de datos y verifica salud:
+api .
+Página 6 de 10
+docker compose up -d db
+docker compose ps
+(Si ya tenías un volumen previo de PostgreSQL 16 creado en la Semana 2 y presenta incompatibilidad al
+inicializar pgvector , puedes reiniciar únicamente ese volumen local de desarrollo con docker compose
+down -v && docker compose up -d db).
+2.2 Puertos Hexagonales y Adaptador PgVectorIncidentSemanticStore (15 min)
+1. En Modo Plan , diseña los nuevos contratos sin contaminar src/domain/ :
+En src/domain/models.py: añade dos modelos de dominio puros
+(@dataclass(frozen=True)):
+SimilarIncidentMatch(incident_id: str, title: str, component: str,
+status: IncidentStatus, similarity_score: float, snippet: str)
+DuplicateDetectionResult(is_duplicate: bool, duplicate_of: list[str],
+strategy: str, rationale: str, candidate_ids: list[str])
+En src/application/ports.py: define dos nuevos puertos (typing.Protocol con
+@runtime_checkable):
+IncidentSemanticSearchPort :
+index_incident(incident_id: str, title: str, raw_text: str, component:
+str, status: IncidentStatus) -> None
+search_similar(query_text: str, limit: int = 5, only_open: bool = True,
+exclude_incident_id: str | None = None, min_similarity: float = 0.45) ->
+list[SimilarIncidentMatch]
+DuplicateDetectorPort:
+detect_open_duplicates(incident_id: str, title: str, raw_text: str,
+duplicate_group_key: str) -> DuplicateDetectionResult
+2. Implementa src/adapters/outbound/pgvector_semantic_store.py
+(PgVectorIncidentSemanticStore):
+Recibe dsn: str y un proveedor de embeddings opcional (por defecto
+GoogleGenerativeAIEmbeddings(model=..., output_dimensionality=768) usando
+gemini-embedding-001 y GEMINI_API_KEY).
+Detalle técnico clave de psycopg + pgvector : en la inicialización de esquema, ejecuta y confirma
+(commit) CREATE EXTENSION IF NOT EXISTS vector; antes de invocar
+register_vector(conn) sobre la conexión para crear la tabla incident_embeddings
+(incident_id TEXT PRIMARY KEY, title TEXT NOT NULL, raw_text TEXT NOT NULL,
+component TEXT NOT NULL, status TEXT NOT NULL, embedding vector(768) NOT
+NULL) y el índice HNSW coseno (USING hnsw (embedding vector_cosine_ops)).
+En search_similar , calcula la similitud coseno 1 - (embedding <=> %s::vector) AS
+similarity_score , filtrando status IN ('OPEN', 'IN_PROGRESS',
+'ESCALATION_REQUIRED') cuando only_open=True y excluyendo exclude_incident_id .
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Página 7 de 10
+3. Pasa a Modo Build para crear los modelos, puertos y PgVectorIncidentSemanticStore .
+2.3 Agente LangGraph de Duplicados y Cableado en IncidentService + MCP (20 min)
+1. En Modo Plan  Build , crea
+src/adapters/outbound/langgraph_duplicate_detector.py :
+HeuristicDuplicateDetector : implementa DuplicateDetectorPort encapsulando la
+búsqueda clásica por duplicate_group_key de IncidentRepositoryPort (como fallback
+determinista).
+LangGraphDuplicateDetector: construye un StateGraph de LangGraph con estado tipado y 3
+nodos + 1 enrutador condicional:
+1. retrieve_candidates : llama a IncidentSemanticSearchPort.search_similar(f"
+{title}\n{raw_text}", limit=5, only_open=True,
+exclude_incident_id=incident_id, min_similarity=0.50) .
+2. Arista condicional (route_after_retrieval):
+Si hubo error en el store semántico  va a fallback_heuristic .
+Si no hay candidatos (len(candidates) == 0)  termina directo (END) con
+is_duplicate=False , strategy="semantic_short_circuit" (0 llamadas al LLM).
+Si hay candidatos  va a verify_duplicates .
+3. verify_duplicates : usa ChatGoogleGenerativeAI con
+.with_structured_output(...) (Pydantic interno al adaptador) pasándole el incidente nuevo y
+los candidatos recuperados para decidir cuáles son duplicados reales (misma falla o causa raíz probable) y
+rechazar falsos positivos del mismo componente. Ante excepción, timeout o falta de
+GEMINI_API_KEY , transiciona a fallback_heuristic .
+4. fallback_heuristic : invoca HeuristicDuplicateDetector y marca
+strategy="heuristic_fallback" .
+2. Cablea el flujo sin romper compatibilidad con Semana 2:
+Actualiza IncidentService.__init__ para aceptar opcionalmente semantic_store:
+IncidentSemanticSearchPort | None = None y duplicate_detector:
+DuplicateDetectorPort | None = None:
+En create_incident(...) , usa
+duplicate_detector.detect_open_duplicates(...) si está inyectado (o conserva el
+comportamiento de repo.find_open_duplicates(...) si es None , de modo que todas las
+pruebas de la Semana 2 sigan pasando sin cambios).
+Si semantic_store está configurado, indexa el incidente creado tras
+repo.save_incident(incident) (si index_incident falla por cuota/red, registra el aviso
+en sys.stderr sin abortar el registro del incidente).
+Agrega search_similar_incidents(...) en IncidentService y expón la nueva
+herramienta @mcp.tool() def search_similar_incidents(...) en
+src/adapters/inbound/mcp_server.py con un docstring verboso que documente búsqueda
+por similitud coseno, los argumentos (query , limit , only_open), los campos de cada elemento
+retornado (incident_id , title , component , status , similarity_score ,
+snippet) y posibles errores (ValidationError ante query vacía o limit <= 0 , o fallo si
+el store vectorial no está configurado/disponible).
+→
+→
+→
+→
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Página 8 de 10
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Actualiza 
+src/adapters/outbound/factory.py (
+create_incident_service() ) para
+conectar 
+PostgresIncidentRepository + 
+PgVectorIncidentSemanticStore +
+LangGraphDuplicateDetector cuando 
+DATABASE_URL apunta a PostgreSQL y existe
+GEMINI_API_KEY (usando 
+HeuristicDuplicateDetector si falta la clave o si
+DATABASE_URL es SQLite).
+2.4 Verificación Offline (
+Ruff + 
+pytest ) y Prueba en Vivo por MCP (10 min)
+1. Crea pruebas automatizadas 100% offline en 
+tests/test_week3_mcp_and_dedup_agent.py
+usando un doble en memoria de 
+IncidentSemanticSearchPort (similitud coseno simple en Python)
+y un LLM falso determinista (sin llamar a Google AI ni a Docker) cubriendo:
+uv run ruff check src/ con 0 errores de fronteras hexagonales.
+Detección positiva de un duplicado parafraseado (
+INC-3101 vs. 
+LangGraphDuplicateDetector .
+INC-3102 ) vía
+Rechazo de un falso positivo semántico (dos incidentes distintos de Redis con alta similitud donde el nodo
+LLM responde que no comparten causa raíz).
+Cortocircuito sin LLM cuando no hay candidatos similares y fallback automático cuando el LLM falla.
+Invocación directa de las herramientas de 
+src/adapters/inbound/mcp_server.py
+(create_incident , 
+search_similar_incidents ). Ejecuta en tu terminal:
+uv run ruff check src/
+uv run pytest -v
+2. Prueba en vivo con OpenCode + 
+pgvector + Gemini: Confirma que 
+opencode.json (o
+opencode.jsonc ) ya incluye en 
+"environment" las cuatro variables 
+{env:...}
+(DATABASE_URL , 
+GEMINI_API_KEY , 
+GEMINI_MODEL , 
+GEMINI_EMBEDDING_MODEL ) y que
+tienes cargadas las variables de 
+.env en esa misma terminal
+(DATABASE_URL=postgresql://incidentops:incidentops@localhost:5432/incidentops
+y GEMINI_API_KEY=...); abre una sesión limpia de OpenCode, confirma 
+/mcp y ejecuta:
+Usa exclusivamente las herramientas MCP de `incidentops`:
+1. Registra INC-3201: title="Error 502 en pasarela de pagos", raw_text="URGENTE: El gateway de pagos 
+devuelve HTTP 502 Bad Gateway en cobros con tarjeta."
+2. Registra INC-3202: title="Fallo al finalizar compra en checkout", raw_text="Los clientes reportan 
+que no pueden completar compras con tarjeta en la tienda web desde hace 10 minutos."
+3. Registra INC-3203: title="Saturación de tokens JWT en Redis", raw_text="El gateway de pagos 
+responde normal, pero el caché Redis de sesiones está rechazando tokens JWT por memoria llena."
+4. Ejecuta search_similar_incidents(query="no pasan los pagos con tarjeta en checkout") y muéstrame 
+las respuestas completas.
+Comprueba que 
+INC-3202 sí detecta como duplicado a 
+INC-3201 (superando el fallo de 
+analiza qué ocurre con 
+INC-3203 .
+1.3 ) y
+Bloque 3 (10 min) — Plenaria de Cierre
+Reflexionemos en grupo sobre tres preguntas clave antes de pasar al trabajo autónomo:
+Página 9 de 10
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+1. ¿Por qué el uso de 
+pgvector + un nodo verificador en LangGraph resuelve tanto los falsos negativos de la
+heurística (
+INC-3102 ) como los falsos positivos de la similitud coseno pura?
+2. ¿Qué beneficio tuvo el cortocircuito condicional cuando 
+retrieve_candidates devuelve cero candidatos
+y el fallback hacia 
+HeuristicDuplicateDetector ?
+3. Si revisas la respuesta devuelta al crear 
+INC-3102 (el incidente parafraseado sin 
+su 
+severity , 
+component y 
+"502" ), ¿qué pasó con
+recommended_team ? Observa que aunque ya detectamos duplicados
+con IA, el motor de clasificación en 
+src/domain/triage_rules.py sigue basado en reglas
+literales 
+if/elif — ese será precisamente tu desafío en el trabajo autónomo.
+Referencias
+1. Model Context Protocol — Architecture Overview:
+https://modelcontextprotocol.io/docs/concepts/architecture — Arquitectura cliente–host–servidor, transporte
+stdio y primitivas (Tools, Resources, Prompts).
+2. *Model Context Protocol — Official Python SDK (
+MCPServer ):*
+https://github.com/modelcontextprotocol/python-sdk — SDK oficial de Python (
+servidores MCP con 
+MCPServer .
+3. *OpenCode — MCP Servers (
+opencode.json ):*
+mcp v2) para implementar
+https://opencode.ai/docs/mcp-servers/ — Configuración de servidores MCP locales (
+"command" , 
+"environment" , 
+{env:VAR} ) y comando 
+/mcp .
+4. LangGraph — Official Documentation:
+https://langchain-ai.github.io/langgraph/ — Construcción de grafos de estado (
+"type": "local" ,
+StateGraph ), nodos y aristas
+condicionales para agentes.
+5. Anthropic Engineering — Building Effective Agents:
+https://www.anthropic.com/engineering/building-effective-agents — Patrones arquitectónicos para flujos y
+agentes efectivos con herramientas y manejo de errores.
+6. *Google AI for Developers — Gemini API Embeddings (
+gemini-embedding-001 ):*
+https://ai.google.dev/gemini-api/docs/embeddings — Documentación oficial del modelo 
+embedding-001 y dimensionalidad Matryoshka (
+7. LangChain — 
+output_dimensionality ).
+langchain-google-genai Integration:
+https://python.langchain.com/docs/integrations/providers/google/ — Uso de 
+GoogleGenerativeAIEmbeddings con LangChain y LangGraph.
+8. *pgvector — 
+pgvector-python (
+psycopg + 
+register_vector ):*
+https://github.com/pgvector/pgvector-python — Integración de 
+(register_vector), extensión 
+vector e índices HNSW.
+gemini
+ChatGoogleGenerativeAI y
+psycopg v3
+pgvector c

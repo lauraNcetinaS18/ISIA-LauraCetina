@@ -1,0 +1,787 @@
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Sesión Práctica Guiada — Semana 2
+Duración: 2 Horas (120 minutos en vivo, liderados por el docente)
+Caso de Estudio: IncidentOps — De SDD Manual en OpenCode a GitHub Spec Kit, Arquitectura
+Hexagonal y Agent Skills
+Repositorio de Trabajo: Tu propio repositorio de IncidentOps acumulado desde la Semana 1
+(trabajarás siempre desde su carpeta raíz).
+0. Prerrequisitos Pre-Clase (Completar antes de iniciar los 120
+minutos)
+Para aprovechar al máximo la sesión guiada de 2 horas, asegúrate de llegar con tu entorno listo:
+1. Verifica tu repositorio heredado de la Semana 1: Desde la raíz de tu repositorio local de
+IncidentOps, sincroniza el entorno y confirma que los módulos heredados ejecutan sin errores:
+uv sync
+uv run python -m src.triage_rules
+uv run python -m src.sla_calculator
+uv run python -m src.incident_repository --records 10000
+(Aún no instales librerías nuevas; primero construiremos el contexto y la arquitectura del
+proyecto junto con el docente).
+2. Instala OpenCode en tu terminal:
+Linux, macOS o Windows (vía WSL, recomendado en Windows):
+curl -fsSL https://opencode.ai/install | bash
+macOS (Homebrew):
+brew install anomalyco/tap/opencode
+Alternativa multiplataforma (requiere Node.js):
+npm install -g opencode-ai
+Abre una nueva terminal y verifica la instalación con:
+Página 1 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+opencode --version
+3. Configura un modelo gratuito o cuenta disponible: Inicia 
+opencode dentro de tu
+repositorio y prueba estos dos comandos internos de la interfaz:
+/models : lista los modelos disponibles. OpenCode incluye modelos gratuitos integrados a
+través de OpenCode Connect (identificados como opciones gratuitas o de nivel libre en el
+selector) que te permiten trabajar sin tarjeta de crédito ni suscripción paga.
+/connect : te permite conectar otros proveedores con capa gratuita (como OpenRouter
+con modelos gratuitos, Google AI Studio / Gemini o GitHub Copilot con cuenta
+estudiantil) o modelos locales sin conexión mediante Ollama.
+Recomendación práctica: selecciona al menos un modelo con capacidad de
+razonamiento extendido (Reasoning / Thinking) para las fases de diseño y análisis, y
+un modelo rápido para las fases de implementación.
+Agenda de la Sesión (120 minutos)
+Bloque Tiempo Actividad Práctica en Vivo
+Bloque 0:
+Introducción
+Conceptual
+15 min
+OpenCode como agent harness (
+Plan vs. 
+Build , 
+/connect , 
+/models ,
+/init ), fundamentos de SDD y BDD (
+Given / When / Then ), y frontera
+entre 
+AGENTS.md , Roadmap, Constitución, RFC, Spec+Plan (SDD) y
+ADR.
+Iteración 1: SDD
+Manual
+50 min 1.1 
+/init para 
+AGENTS.md operativo + 
+docs/ROADMAP.md (10 min)
+1.2 Plantilla MADR 
+docs/adr/000-template.md  
+→
+arquitectura-hexagonal.md )  
+→
+docs/constitution.md (15 min)
+1.3 Requerimiento crudo Hito 
+manual.md (10 min)
+1.4 Plan + tareas en Modo 
++ CLI), 
+Iteración 2:
+GitHub Spec Kit +
+Skills
+55 min
+ADR-003 (
+Constitución manual
+001 y 
+docs/adr/003
+specs/001-triage-endpoint
+Plan , 
+uv add , primer corte hexagonal (REST
+pytest y plenaria de cierre (15 min)
+2.1 
+specify init --here --integration opencode , Commands vs. Agent
+Skills y 
+/speckit.constitution (10 min)
+2.2 
+uv add --dev ruff + skills: 
+hexagonal-architecture y 
+acceptance (15 min)
+2.3 Requerimiento crudo Hito 
+/speckit.clarify (10 min)
+2.4 
+002 , 
+/speckit.specify y
+/speckit.plan , 
+/speckit.tasks y 
+bdd
+/speckit.analyze (10 min)
+2.5 
+/speckit.implement , 
+uv run ruff check src/ , 
+prueba del CLI Typer (10 min)
+uv run pytest -v y
+Página 2 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Bloque 0 (15 min) — Introducción Conceptual a OpenCode y SDD
+(Guiado por el Docente)
+En esta apertura en vivo revisaremos juntos el salto metodológico respecto a la Semana 1:
+1. Del chat web al Agent Harness en terminal:
+En la Semana 1 extraías bloques 
+<lsp_context> manualmente para pegarlos en un
+chat sin acceso directo a tus archivos.
+OpenCode opera directamente sobre tu repositorio y distingue dos modos (alternables con
+Tab ):
+Modo 
+Plan (solo lectura): el agente lee archivos, analiza requisitos, formula
+preguntas y propone diseños sin modificar código.
+Modo 
+Build (escritura y ejecución): el agente crea o edita archivos y ejecuta
+comandos en terminal tras tu aprobación.
+2. ¿Qué es Spec-Driven Development (SDD) y por qué evitar el Vibe Coding?
+En el vibe coding se pasa directo de una frase ambigua ("hazme una API") a generar código,
+provocando inconsistencias, sobre-ingeniería y code slop.
+En SDD, el código es una consecuencia verificable de artefactos previos con
+responsabilidades separadas:
+AGENTS.md : manual operativo del repositorio (estructura actual, comandos de
+ejecución/pruebas y reglas de trabajo del agente). No reemplaza la Constitución ni el
+diseño de negocio.
+Roadmap (
+docs/ROADMAP.md ): visión breve de alto nivel de los hitos de producto
+por entregar (el hacia dónde vamos).
+Constitución (
+docs/constitution.md /
+.specify/memory/constitution.md ): principios arquitectónicos y reglas de
+dominio innegociables que todos los hitos deben respetar.
+Especificación (
+spec.md ): el QUÉ y POR QUÉ en lenguaje ubicuo de negocio
+mediante escenarios BDD (
+Given / When / Then ), separado del CÓMO técnico
+(plan.md) y del desglose ejecutable (
+tasks.md ).
+3. Frontera clara entre RFC / Design Doc, Spec + Plan (SDD) y ADR:
+RFC / Design Doc: propuesta previa y discutible de diseño técnico o flujo detallado de un
+cambio antes de aprobarlo.
+Spec + Plan (SDD): contrato funcional verificable en BDD (
+spec.md ) junto con el diseño
+táctico de archivos y tareas para construir un hito (
+plan.md y 
+tasks.md ).
+ADR (Architecture Decision Record): registro histórico inmutable (append-only) de
+una única decisión arquitectónica estructural y difícil de revertir (contexto,
+alternativas reales, decisión y consecuencias/trade-offs). Nunca se reescribe para borrar
+decisiones pasadas —si cambia, se emite un ADR posterior que lo reemplaza— y no duplica
+escenarios BDD de 
+spec.md ni listas tácticas de 
+plan.md .
+Página 3 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Iteración 1 (50 min) — SDD Manual en OpenCode (Sin Skills ni Spec
+Kit)
+En esta primera iteración recorreremos el ciclo de forma manual usando únicamente OpenCode
+(alternando 
+Plan y 
+Build ) y archivos Markdown propios —fusionando las fases de plan y
+tasks dentro del Modo 
+Plan antes de implementar—, para comprender las bases del flujo
+antes de introducir herramientas especializadas.
+1.1 
+AGENTS.md Operativo con 
+/init y Contexto de Producto en
+docs/ROADMAP.md (10 min)
+1. Lanza 
+opencode desde la raíz de tu repositorio:
+opencode
+2. Ejecuta el comando nativo de OpenCode para inspeccionar tu proyecto heredado de la Semana
+1 y generar el primer 
+/init
+AGENTS.md :
+3. Revisa el archivo 
+AGENTS.md generado y asegúrate de que refleje únicamente el estado
+actual y operativo del repositorio heredado de la Semana 1 (módulos existentes en 
+comandos 
+uv run python -m ... , ADRs en 
+→
+Build ).
+(Observa que en este punto aún no existen FastAPI, Typer ni dependencias nuevas en
+pyproject.toml : 
+src/ ,
+docs/adr/ y regla de alternar 
+Plan
+AGENTS.md describe cómo operar el repositorio, sin adelantar
+decisiones de producto ni asumir el rol de Constitución).
+4. Ahora el equipo de Producto y Operaciones comparte la visión de evolución de IncidentOps
+para este ciclo de entregas:
+Hito 
+001 — Triaje Multi-Interfaz: Exponer la clasificación y enrutamiento determinista
+de reportes sin persistencia para consumo inmediato desde web y terminal.
+Hito 
+002 — Resumen de Incidentes Activos: Permitir consultar los incidentes
+actualmente activos, incumplimientos de SLA y filtrado por componente desde web y
+terminal.
+Hito 
+003 — Ciclo de Vida, Duplicados y SLA: Registrar incidentes entrantes de forma
+persistente, alertar si ya existe otro equivalente abierto y auditar su SLA en cualquier
+instante de referencia.
+Página 4 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Hito 
+004 — Persistencia Relacional Dedicada y Runtime en Contenedores:
+Preparar el servicio para ejecución reproducible en contenedores con base de datos
+relacional dedicada junto con chequeo real de conectividad operativa.
+5. En Modo 
+Plan , pide a OpenCode proponer un archivo 
+docs/ROADMAP.md muy conciso
+(una sola tabla ejecutiva de estos 4 hitos en lenguaje de negocio, sin adelantar rutas HTTP,
+librerías ni contratos que aún no se han clarificado). Luego cambia a 
+Build y guárdalo en
+docs/ROADMAP.md .
+Crea un borrador para un archivo docs/ROADMAP.md que sea muy conciso sobre los 
+siguientes hitos en la evolución del proyecto:- H001 Triaje multi-interfaz: Exponer la clasificación y enrutamiento  determinista de 
+reportes sin persistencia para consumo inmediato desde web y terminal- H002 Resumen de incidentes activos: Permitir consultar los incidentes actualmente 
+activos, incumplimientos de SLA y filtrado por componente desde web y terminal- H003 Ciclo de vida, duplicados y SLA: Registrar incidentes entrantes de forma 
+persistente, alertar si ya existe otro equivalente abierto y auditar su SLA en 
+cualquier instante de referencia.- H004 Persistencia relacional dedicada y runtime en cotenedores: preparar el servicio 
+para ejecución reproducible en contenedores con base de datos relacional dedicada 
+junto con chequeo real de conectividad operativa.
+Mantenlo como un roadmap de producto y operaciones sin detalles técnicos de 
+implementación como rutas HTTP, librerías o contratos que no se hayan clarificado.
+1.2 Plantilla MADR, 
+Manual (15 min)
+ADR-003 (Arquitectura Hexagonal) y Constitución
+Antes de fijar la Arquitectura Hexagonal como regla innegociable en la Constitución y de
+especificar el primer hito, debemos evaluar las opciones arquitectónicas y registrar la
+decisión en un ADR real. Una Constitución adopta decisiones ya justificadas; no las impone sin
+análisis previo.
+1. Actualiza 
+docs/adr/000-template.md al formato MADR (Markdown
+Architectural Decision Records) estricto y redacta 
+hexagonal.md (en Modo 
+Plan  
+→
+docs/adr/003-arquitectura
+Build ): El formato MADR estricto ajusta la plantillas
+previas para evitar inflar o acoplar los ADRs con detalles de implementación y evitar que se
+conviertan en un RFC: retira 
+Componentes Afectados (enlaces frágiles a archivos
+específicos) y la viñeta táctica 
+Verificación , exige 1 sola decisión arquitectónica por
+archivo con al menos 2 opciones reales (sin opciones de relleno) y deja el diagrama
+Mermaid opcional únicamente para fronteras o topología estructural.
+En Modo 
+Plan , envía este prompt con el esqueleto MADR incluido:
+Página 5 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Lee `AGENTS.md`, `docs/ROADMAP.md` y los módulos actuales en `src/`.
+NO escribas código en `src/` todavía ni dupliques tareas tácticas de implementación.
+1. Propón actualizar `docs/adr/000-template.md` exactamente con el siguiente esqueleto 
+MADR estricto:
+<plantilla_madr>
+# ADR-000: [Título Corto de la Decisión Arquitectónica]- **Estado**: Propuesto | Aceptado | Reemplazado por ADR-XXX- **Fecha**: YYYY-MM-DD- **Autor(es)**: [Nombre del Ingeniero / Equipo]- **Reemplaza a**: *(Opcional: `ADR-XXX`, parcial o totalmente)*--
+## 1. Contexto y Problema
+Describe **una sola decisión arquitectónica estructural y difícil de revertir**, el 
+contexto de negocio o técnico que la motiva y las restricciones vigentes. No dupliques 
+requisitos funcionales de `spec.md` ni listas tácticas de tareas o archivos de 
+`plan.md`.--
+## 2. Opciones Consideradas
+Documenta al menos **2 opciones arquitectónicas reales** (sin opciones de relleno):
+1. **Opción A — [Nombre de la opción]**:- *Ventajas*: ...- *Desventajas*: ...
+2. **Opción B — [Nombre de la opción]**:- *Ventajas*: ...- *Desventajas*: ...--
+## 3. Decisión Arquitectónica--
+Explica claramente cuál opción fue elegida y **por qué**. *(Opcional: incluye un 
+diagrama **Mermaid** únicamente si clarifica fronteras arquitectónicas, capas o 
+topología de componentes; nunca uses diagramas de flujo `if/else` algorítmicos).*
+## 4. Consecuencias y Trade-offs- **Positivas**: Beneficios estructurales en desacoplamiento, mantenibilidad, 
+escalabilidad o portabilidad.- **Negativas / Trade-offs**: Complejidad adicional asumida, restricciones operativas 
+o costos de mantenimiento.
+</plantilla_madr>
+2. Siguiendo esa plantilla, propón `docs/adr/003-arquitectura-hexagonal.md` (Adopción 
+de Arquitectura Hexagonal — Puertos y Adaptadores — para IncidentOps) contrastando al 
+menos dos opciones arquitectónicas reales (arquitectura en capas tradicional acoplada 
+a FastAPI/SQLite vs. Arquitectura Hexagonal con `src/domain/`, `src/application/` 
+Página 6 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+mediante `typing.Protocol` + `IncidentService` y `src/adapters/{inbound,outbound}/` 
+preparada para REST, CLI, futuro MCP y motores de BD intercambiables) e incluyendo un 
+diagrama estructural de capas y dirección de dependencias.
+Revisa la propuesta, una vez aceptada cambia a Modo 
+template.md y 
+Build y guarda 
+docs/adr/000
+docs/adr/003-arquitectura-hexagonal.md .
+2. Ahora redacta la Constitución manual en 
+docs/constitution.md apoyándote en
+docs/ROADMAP.md y en el recién aceptado 
+hexagonal.md : Cambia a Modo 
+docs/adr/003-arquitectura
+Plan en OpenCode (usando un modelo con
+razonamiento extendido si tienes disponible) y envía este prompt:
+Lee `AGENTS.md`, `docs/ROADMAP.md`, `docs/adr/003-arquitectura-hexagonal.md` y los 
+módulos actuales en `src/`.
+NO escribas código en `src/` todavía. Propón el contenido conciso de una Constitución 
+del proyecto en `docs/constitution.md` (separada de `AGENTS.md`) que consolide:
+1. Dominio determinista único: reglas de triaje, severidades P0-P3 (24/7 vs. horario 
+hábil L-V 08:00-18:00), escalamiento al 75%, equipos válidos, estados y clave de 
+duplicados sin duplicarse en capas externas.
+2. Arquitectura Hexagonal adoptada en `ADR-003`: núcleo puro en `src/domain/`, puertos 
+secundarios (`typing.Protocol`) y casos de uso compartidos en `src/application/`, 
+adaptadores primarios en `src/adapters/inbound/` para API REST y CLI (dejando 
+preparado el núcleo para incorporar un futuro adaptador MCP sin duplicar lógica) y 
+adaptadores secundarios intercambiables en `src/adapters/outbound/`.
+3. Gobernanza técnica y calidad: Python >=3.10 gestionado con `uv`, FastAPI + Pydantic 
+v2 para REST, Typer para CLI, SQLite3 estándar sin ORMs pesados (cualquier cambio de 
+motor de BD requerirá su propio ADR previo), especificación BDD (`Given / When / 
+Then`) y pruebas de aceptación automatizadas con `pytest`.
+Revisa la propuesta, una vez aceptada cambia a Modo 
+docs/constitution.md .
+Build y guarda
+1.3 Elicitación Manual y Especificación BDD del Hito 
+001 (10 min)
+El equipo de Producto envía el primer requerimiento crudo (correspondiente al Hito 
+docs/ROADMAP.md ):
+001 de
+"Necesitamos exponer el motor de triaje como servicio HTTP para que el frontend lo
+consuma y también como comando CLI para que soporte pueda probar reportes rápido
+desde terminal."
+1. Cambia a Modo 
+Plan en OpenCode y evita el vibe coding pidiendo análisis previo sin tocar
+código:
+Página 7 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+Lee `AGENTS.md`, `docs/constitution.md` y `src/triage_rules.py`.
+Tenemos este requerimiento crudo del Hito 001:
+"Necesitamos exponer el motor de triaje como servicio HTTP para que el frontend lo 
+consuma y también como comando CLI para que soporte pueda probar reportes rápido desde 
+terminal."
+NO escribas código todavía. Identifica qué ambigüedades, decisiones de contrato 
+HTTP/CLI y casos borde faltan por definir y hazme preguntas concretas antes de 
+redactar la especificación.
+2. Responde acordando las decisiones del Hito 
+001 :
+Operación stateless: no persiste en base de datos; invoca un único caso de uso
+compartido (
+IncidentService.triage_incident ).
+Adaptador HTTP: 
+POST /api/v1/incidents/triage recibiendo
+{"incident_id": str, "raw_text": str} y devolviendo 
+los campos de 
+200 OK con todos
+TriageResult . Si algún campo está vacío o contiene solo espacios
+(.strip()), retorna 
+422 Unprocessable Entity .
+Adaptador CLI (Typer): subcomando 
+triage --incident-id ... --raw-text
+... imprimiendo el mismo resultado en JSON por salida estándar (código de salida 
+error y código 
+1 ante entradas vacías.
+3. Cambia brevemente a Modo 
+Build para guardar manualmente 
+0 ), o
+specs/001-triage
+endpoint-manual.md expresando al menos 4 escenarios BDD (
+Given / When /
+Then ):
+Escenario 1: Caída crítica HTTP 502 en pasarela de pagos  
+→
+200 , 
+severity="P0" ,
+component="payments-gateway" , 
+recommended_team="Backend-Core" ,
+duplicate_group_key="payments-gateway:http-502-outage" .
+Escenario 2: Cuenta individual bloqueada mencionando 
+"hoy"  
+→
+severity="P2" , 
+200 ,
+recommended_team="Security-IAM" (sin falso positivo
+P0 ).
+Escenario 3: Entradas vacías o con solo espacios (
+→
+raw_text=" " o
+incident_id="" )  
+422 Unprocessable Entity .
+Escenario 4: Paridad en CLI ejecutando 
+raw-text ...  
+→
+triage --incident-id INC-1001 -
+salida JSON válida con 
+severity="P0" y
+recommended_team="Backend-Core" .
+1.4 Plan y Tareas en Modo 
+Plan , Primer Corte Hexagonal, 
+Plenaria de Cierre (15 min)
+pytest y
+Antes de instalar dependencias o escribir código, usaremos el Modo 
+Plan de OpenCode para
+fusionar en un solo paso conversacional las fases de plan (diseño técnico) y tasks (desglose
+Página 8 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+ordenado de tareas) a partir de 
+docs/constitution.md , 
+arquitectura-hexagonal.md y 
+docs/adr/003
+specs/001-triage-endpoint-manual.md .
+1. Plan técnico y lista de tareas en Modo 
+Plan (solo lectura): Cambia a Modo 
+Plan
+en OpenCode (idealmente con un modelo de Reasoning) y envía este prompt:
+Lee `AGENTS.md`, `docs/constitution.md`, `docs/adr/003-arquitectura-hexagonal.md`, 
+`specs/001-triage-endpoint-manual.md` y los archivos actuales en `src/`.
+NO escribas ni modifiques código todavía ni crees archivos `plan.md` o `tasks.md` 
+separados. Propón en esta conversación un plan técnico conciso junto con una lista 
+ordenada de tareas atómicas para implementar el primer corte de Arquitectura Hexagonal 
+del Hito 001 cubriendo:
+1. Dependencias (`fastapi`, `uvicorn`, `pydantic`, `typer`; desarrollo: `pytest`, 
+`httpx`) y configuración `[tool.pytest.ini_options]` (`pythonpath = ["."]`, `testpaths 
+= ["tests"]`) en `pyproject.toml`.
+2. Migración del núcleo puro heredado a `src/domain/` (`models.py`, `triage_rules.py` 
+ajustando la ruta relativa hacia `data/sample_incidents.json`, `sla_calculator.py`).
+3. Caso de uso compartido en `src/application/services.py` con 
+`IncidentService.triage_incident(...)` y `ValidationError`.
+4. Adaptadores primarios en `src/adapters/inbound/api/` (`schemas.py`, `app.py` con 
+`create_app()`) y `src/adapters/inbound/cli.py` (aplicación Typer con el subcomando 
+`triage`), ambos delegando en `IncidentService`.
+5. Pruebas de aceptación BDD en `tests/conftest.py` y `tests/test_spec_001_triage.py` 
+cubriendo los 4 escenarios con `fastapi.testclient.TestClient` y 
+`typer.testing.CliRunner`, más la actualización de `AGENTS.md`.
+Revisa que el plan técnico y el orden de tareas propuestos respeten
+docs/constitution.md y 
+ADR-003 , y corrige cualquier desvío en la conversación
+antes de aprobar el paso a implementación.
+2. Instalación de dependencias y ejecución en Modo 
+Build : Ahora que la Constitución, la
+Especificación 
+001 y el plan/tareas aprobados justifican exactamente qué librerías se
+requieren, instálalas en tu terminal con 
+uv :
+uv add fastapi uvicorn pydantic typer
+uv add --dev pytest httpx
+Luego cambia a Modo 
+Build (opcionalmente con un modelo rápido) e instruye a OpenCode
+para ejecutar en orden las tareas aprobadas del plan anterior (incluyendo
+[tool.pytest.ini_options] en 
+pyproject.toml , migración a
+src/domain/ , creación de 
+src/application/services.py y
+src/adapters/inbound/ , suite de pruebas en 
+tests/ y actualización de
+AGENTS.md con la nueva estructura hexagonal y el comando de verificación).
+3. Verificación determinista en terminal: Ejecuta la batería de pruebas BDD y el adaptador
+CLI en tu terminal:
+Página 9 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+uv run pytest -v
+uv run python -m src.adapters.inbound.cli triage --incident-id INC-1001 --raw-text 
+"HTTP 502 Bad Gateway en pasarela de pagos"
+4. Plenaria de cierre de la Iteración 1 (liderada por el docente): Antes de pasar a la
+Iteración 2, reflexiona en plenaria con el grupo sobre estas preguntas:
+¿Qué pasos tuviste que recordar manualmente en Modo 
+Plan (clarificación, diseño
+técnico y desglose de tareas) para evitar que el agente saltara directo al código?
+Al revisar 
+specs/001-triage-endpoint-manual.md y el plan/tareas fusionados
+dentro de la conversación del Modo 
+Plan , ¿qué problemas aparecen cuando el qué de
+negocio queda mezclado con detalles técnicos y el plan + tasks permanecen efímeros en el
+chat sin persistirse como artefactos versionados?
+¿Qué garantías automatizadas tuvimos (o nos faltaron) para auditar consistencia entre
+docs/constitution.md , 
+specs/001-triage-endpoint-manual.md y el
+plan/tareas antes de pasar a 
+Build ?
+Iteración 2 (55 min) — GitHub Spec Kit y Agent Skills en OpenCode
+En esta segunda iteración introduciremos GitHub Spec Kit (
+specify-cli ) y crearemos
+nuestras primeras Agent Skills.
+2.1 Inicialización de Spec Kit, Commands vs. Skills y
+/speckit.constitution (10 min)
+1. Instala 
+specify-cli con 
+uv e inicializa GitHub Spec Kit sobre la raíz de tu repositorio
+integrándolo con OpenCode:
+uv tool install specify-cli
+specify init --here --integration opencode
+specify init --here --integration opencode en tu
+2. Inspecciona qué generó 
+repositorio y compáralo con el otro mecanismo de extensibilidad de OpenCode que crearemos
+en el siguiente paso:
+Lo que SÍ genera Spec Kit para OpenCode — 
+.specify/ y
+.opencode/commands/ (Commands): además de la infraestructura interna en
+.specify/ (plantillas, scripts, flujos y 
+.specify/memory/constitution.md ), la
+integración de OpenCode instala únicamente comandos slash en
+.opencode/commands/ (
+speckit.constitution.md ,
+speckit.specify.md , 
+speckit.clarify.md , 
+speckit.plan.md ,
+Página 10 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+speckit.tasks.md , 
+speckit.analyze.md , 
+speckit.implement.md , entre
+otros). Son atajos invocados explícitamente por el humano para ejecutar flujos SDD
+repetibles.
+Lo que NO genera esta integración — 
+.opencode/skills/ (Agent Skills):
+specify init --here --integration opencode no crea la carpeta
+.opencode/skills/ ni instala skills. En OpenCode, las Agent Skills (
+SKILL.md )
+son un mecanismo distinto y complementario que nosotros crearemos en la sección
+2.2 : manuales técnicos especializados con carga progresiva (progressive
+disclosure), donde OpenCode indexa solo su 
+name y 
+description al inicio y carga
+las instrucciones completas bajo demanda cuando la tarea lo requiere, sin inflar
+AGENTS.md en cada turno.
+3. Reinicia o recarga 
+opencode y ejecuta 
+/speckit.constitution tomando como base
+docs/constitution.md y 
+docs/adr/003-arquitectura-hexagonal.md para
+formalizar la Constitución oficial en 
+.specify/memory/constitution.md :
+/speckit.constitution Toma `docs/constitution.md` y `docs/adr/003-arquitectura
+hexagonal.md` como base y formaliza la Constitución oficial de IncidentOps 
+manteniendo:
+1. Núcleo determinista único en `src/domain/` (`models.py`, `triage_rules.py`, 
+`sla_calculator.py`).
+2. Arquitectura Hexagonal estricta (`ADR-003`: `src/domain/` sin imports externos, 
+`src/application/` con `ports.py` y `services.py`, `src/adapters/inbound/` con FastAPI 
+y Typer preparado para futuros adaptadores como MCP, y `src/adapters/outbound/` 
+intercambiable vía `DATABASE_URL`).
+3. Gobernanza técnica (`uv`, FastAPI, Pydantic v2, Typer, SQLite3 estándar sin ORMs 
+pesados según `ADR-001` hasta emitir un ADR específico para otro motor), verificación 
+estática de fronteras hexagonales con Ruff (`uv run ruff check src/`) y pruebas BDD 
+obligatorias con `uv run pytest -v`.
+2.2 Instalación de Ruff y Creación en Vivo de Dos Agent Skills
+Complementarias (15 min)
+En lugar de sobrecargar 
+AGENTS.md con reglas extensas de diseño arquitectónico o redacción
+de pruebas, agregaremos Ruff para validar fronteras de importación por análisis estático y
+crearemos en clase dos Agent Skills ortogonales a los comandos 
+/speckit.* , siguiendo las
+recomendaciones de 
+Skill Creation Best Practices (
+description clara y concisa para que el
+agente sepa cuándo activarlas, instrucciones concretas y sin relleno):
+1. Agrega Ruff como dependencia de desarrollo en tu terminal:
+uv add --dev ruff
+Página 11 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+2. Skill 1 — 
+.opencode/skills/hexagonal-architecture/SKILL.md : En Modo
+Build , pide a OpenCode crear 
+.opencode/skills/hexagonal
+architecture/SKILL.md con frontmatter YAML (
+name: hexagonal
+architecture y 
+description: ... ) documentando:
+Qué puede y qué no puede importar cada capa (
+src/domain/ cero imports de
+frameworks/HTTP/BD/ORMs/capas externas; 
+src/application/ solo stdlib y
+src.domain ; 
+src/adapters/inbound/ delegando siempre en
+IncidentService y sin importar drivers BD ni repositorios concretos directamente,
+usando 
+src.adapters.outbound.factory ; 
+src/adapters/outbound/
+implementando 
+IncidentRepositoryPort ).
+La obligación de ofrecer paridad entre adaptadores primarios (REST y CLI) invocando el
+mismo caso de uso.
+La validación estática de fronteras mediante Ruff (
+ban-relative-imports = "parents" vía 
+TID251 
+banned-api y 
+TID252
+select = ["E4", "E7", "E9",
+"F", "TID"] en 
+pyproject.toml y archivos jerárquicos 
+ruff.toml en
+src/domain/ , 
+src/application/ y 
+src/adapters/inbound/ ), ejecutada
+con 
+uv run ruff check src/ .
+3. Skill 2 — 
+.opencode/skills/bdd-acceptance/SKILL.md : Crea
+.opencode/skills/bdd-acceptance/SKILL.md (
+name: bdd-acceptance y
+description: ... ) instruyendo al agente sobre:
+Cómo redactar escenarios BDD (
+Given / When / Then ) estilo Dan North en
+spec.md usando vocabulario ubicuo de negocio (sin filtrar nombres de clases Python ni
+tablas SQL).
+Cómo mapear cada escenario 1:1 a funciones 
+test_bdd_* en 
+TestClient (FastAPI) y 
+tests/ utilizando
+CliRunner (Typer) sobre almacenamiento aislado.
+2.3 Requerimiento Crudo del Hito 
+002 , 
+/speckit.specify y
+/speckit.clarify (10 min)
+Ahora abordamos el Hito 
+002 definido en 
+nos envía esta solicitud cruda de negocio:
+docs/ROADMAP.md . El equipo de Operaciones
+"Necesitamos consultar desde el dashboard web y desde la terminal un resumen de los
+incidentes actualmente activos, mostrando cuántos hay en curso, cuántos han incumplido su
+SLA y el detalle de cada uno, con opción de filtrar por componente."
+1. Ejecuta 
+/speckit.specify pasando únicamente la necesidad de negocio (qué y por qué,
+sin adelantar implementaciones ni tablas SQL):
+Página 12 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+/speckit.specify Necesitamos consultar el resumen de incidentes actualmente activos 
+(OPEN e IN_PROGRESS) tanto por API HTTP como por CLI, indicando el total activo, 
+cuántos incumplieron su SLA y el detalle de cada incidente (título, componente, 
+severidad, estado, minutos transcurridos y si requiere escalamiento), permitiendo 
+filtrar opcionalmente por componente.
+2. Ejecuta 
+/speckit.clarify (idealmente con un modelo de Reasoning) para que Spec Kit
+audite automáticamente vacíos en el 
+spec.md recién creado (p. ej. 
+active-incidents-summary/spec.md ):
+/speckit.clarify
+specs/002
+Acuerda y confirma con el agente:
+Interfaces: 
+GET /api/v1/incidents/summary con query parameter opcional
+component , y subcomando CLI 
+time ...] .
+summary [--component ...] [--reference
+Estado vacío: si no existen incidentes activos (o no hay coincidencias para el componente),
+retorna 
+200 OK / JSON válido con 
+total_active=0 , 
+incidents=[] .
+breached_count=0 e
+Tiempo de referencia: parámetro opcional 
+reference_time para evaluaciones
+deterministas (por defecto instante actual).
+4 escenarios BDD (
+Given / When / Then ) en lenguaje de negocio: resumen global
+excluyendo 
+RESOLVED , resumen filtrado por componente, caso vacío, y consulta
+equivalente por CLI.
+2.4 
+/speckit.plan , 
+/speckit.tasks y 
+1. Ejecuta 
+/speckit.analyze (10 min)
+/speckit.plan definiendo el diseño técnico hexagonal del Hito 
+002
+(apoyándote en 
+.specify/memory/constitution.md y la skill 
+architecture ):
+hexagonal
+Página 13 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+/speckit.plan Diseña el Hito 002 respetando la Arquitectura Hexagonal de la 
+Constitución:- `src/application/ports.py`: definir `IncidentRepositoryPort` (Protocol) con 
+`save_incident`, `get_incident`, `find_open_duplicates`, `list_active_incidents` y 
+`check_health`.- `src/adapters/outbound/sqlite_repository.py` y `factory.py`: extraer la persistencia 
+SQLite optimizada heredada de Semana 1 (`INNER JOIN sla_policies`, índice compuesto 
+`(component, status)`) y seleccionar repositorio desde `DATABASE_URL` (default 
+`sqlite:///:memory:`).- `src/application/services.py`: agregar 
+`get_active_incidents_summary(component_filter, reference_time)` calculando SLA con 
+`src/domain/sla_calculator.py`.- `src/adapters/inbound/`: agregar `ActiveIncidentItem`, 
+`ActiveIncidentsSummaryResponse` y `GET /api/v1/incidents/summary` en FastAPI, más el 
+comando `summary` en Typer.- Configuración de análisis estático con Ruff: agregar `[tool.ruff.lint]` (`select = 
+["E4", "E7", "E9", "F", "TID"]`) en `pyproject.toml` y archivos jerárquicos 
+`src/domain/ruff.toml`, `src/application/ruff.toml` y `src/adapters/inbound/ruff.toml` 
+con `extend` hacia `pyproject.toml` y reglas `TID251` (`banned-api`) + `TID252` (`ban
+relative-imports = "parents"`).- `tests/`: crear `tests/test_spec_002_summary.py` (incluyendo la verificación de 
+cumplimiento de `IncidentRepositoryPort` sobre `SQLiteIncidentRepository`).
+2. Ejecuta 
+/speckit.tasks para desglosar el plan en tareas ordenadas (
+tasks.md ).
+3. Curaduría humana anti-verbosidad (advertencia de Birgitta Böckeler): revisa
+rápidamente 
+spec.md , 
+plan.md y 
+tasks.md verificando que sean concisos, exactos
+y sin requisitos inventados fuera de la Constitución.
+4. Ejecuta 
+/speckit.analyze para auditar consistencia cruzada antes de escribir código:
+/speckit.analyze
+2.5 
+/speckit.implement y Verificación Determinista en Terminal (10 min)
+1. Ejecuta 
+/speckit.implement para que OpenCode implemente las tareas aprobadas de
+tasks.md :
+/speckit.implement
+2. Ejecuta en tu terminal el análisis estático de fronteras hexagonales con Ruff, la batería de
+pruebas de aceptación BDD y el adaptador CLI:
+Página 14 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+uv run ruff check src/
+uv run pytest -v
+uv run python -m src.domain.triage_rules
+uv run python -m src.domain.sla_calculator
+uv run python -m src.adapters.inbound.cli triage --incident-id INC-1001 --raw-text 
+"HTTP 502 Bad Gateway en pasarela de pagos"
+uv run python -m src.adapters.inbound.cli summary
+3. Si algún criterio falla, corrígelo manteniendo la coherencia con 
+hasta ver el 100% de las pruebas en 
+spec.md y 
+plan.md
+PASSED . En el Taller Autónomo continuarás sobre
+este mismo repositorio aplicando GitHub Spec Kit al Hito 
+003 y, antes de especificar e
+implementar el Hito 
+004 , crearás la Agent Skill 
+adr-writer , tomarás la decisión de
+motor de base de datos y topología de contenedores en el 
+ADR-004 y actualizarás la
+Constitución con esa decisión.
+Referencias
+1. GitHub — Spec Kit: Quickstart & Official Guide (Spec-Driven Development Toolkit):
+https://github.github.io/spec-kit/quickstart.html — Instalación de 
+oficial 
+/speckit.constitution , 
+specify-cli y flujo
+/speckit.specify , 
+/speckit.clarify ,
+/speckit.plan , 
+/speckit.tasks , 
+/speckit.implement .
+/speckit.analyze y
+2. Birgitta Böckeler (MartinFowler.com) — Understanding Spec-Driven-Development:
+Kiro, spec-kit, and Tessl:
+https://martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html — Comparativa crítica de
+herramientas SDD, taxonomía de madurez (Spec-first, Spec-anchored, Spec-as-source) y
+riesgos de verbosidad excesiva en especificaciones generadas por IA.
+3. Dan North — Introducing BDD:
+https://dannorth.net/blog/introducing-bdd/ — Artículo fundacional del Behavior-Driven
+Development (BDD): cómo describir el comportamiento esperado del software en lenguaje de
+negocio mediante escenarios Given / When / Then.
+4. Paul Everitt (DeepLearning.AI & JetBrains) — Full Course: Spec-Driven Development
+with Coding Agents:
+https://www.youtube.com/watch?v=hy8UstR2NEg — Fundamentos de Spec-Driven
+Development con agentes: Constitución del proyecto, escenarios BDD (
+→
+Then ), ciclo Plan  Implement  Verify y Agent Skills.
+→
+Given / When /
+5. Boot.dev — Learn AI Coding (with OpenCode):
+https://www.boot.dev/courses/learn-ai-coding — Uso profesional de OpenCode como agent
+harness en terminal, configuración, selección de modelos y verificación determinista para
+prevenir code slop.
+Página 15 de 16
+Universidad Nacional de Colombia – Ingeniería de Software Asistida por Inteligencia Artificial (ISIA)
+6. OpenCode — Official Documentation (Modes, AGENTS.md, Commands, and Agent
+Skills):
+https://opencode.ai/docs — Modos 
+/init , archivos
+Plan y 
+Build , comando 
+AGENTS.md , comandos en 
+.opencode/commands/ y creación de Agent Skills en
+.opencode/skills/ .
+7. Alistair Cockburn — Hexagonal Architecture (Ports and Adapters):
+https://alistair.cockburn.us/hexagonal-architecture/ — Patrón arquitectónico de Puertos y
+Adaptadores para mantener el dominio aislado e intercambiar interfaces primarias (CLI, REST,
+MCP) y secundarias (SQLite, PostgreSQL).
+8. Agent Skills — Skill Creation Best Practices:
+https://agentskills.io/skill-creation/best-practices — Buenas prácticas del estándar abierto
+Agent Skills para redactar 
+SKILL.md concisos, descripciones precisas de activación y carga
+progresiva (progressive disclosure).
+9. Astral — Ruff: 
+banned-api (
+TID251 ) & Hierarchical Configuration:
+https://docs.astral.sh/ruff/rules/banned-api/ — Validación estática de fronteras de importación
+en Python mediante 
+flake8-tidy-imports (
+TID251 /
+jerárquicas 
+ruff.toml 
