@@ -1,22 +1,13 @@
 <!--
 Sync Impact Report
-- Versión: 2.1.0 → 2.2.0 (MINOR: ampliación material del motor de triaje y de las librerías
-  admitidas en adaptadores; no elimina ni redefine de forma incompatible principios vigentes).
-- ADR habilitante: `docs/adr/005-agente-triaje-langgraph-con-fallback.md`, que reemplaza
-  parcialmente la restricción «motor de triaje exclusivamente determinista por reglas» de
-  ADR-003, convirtiéndola en baseline y respaldo tras `TriageClassifierPort`.
-- Principios modificados:
-  - I. Núcleo determinista único: el triaje puede clasificarse con un agente de IA detrás de
-    `TriageClassifierPort`, pero `classify_incident_report` permanece puro en `src/domain/` y
-    es el respaldo determinista garantizado; el dominio sigue libre de LLM, LangGraph y MCP.
-  - III. Gobernanza técnica y calidad: se admiten `langgraph`, `langchain-google-genai`,
-    `pgvector` y `mcp` confinados a los adaptadores; las pruebas del agente son 100% offline
-    con dobles.
-- Principios sin cambios: II. Arquitectura Hexagonal estricta (la frontera se conserva).
-- Secciones modificadas: Restricciones técnicas (dependencias de agente/vector/MCP en
-  adaptadores y prohibición de importarlas en dominio/aplicación); Flujo de desarrollo
-  (compuerta de fallback determinista verificable offline).
-- ADR previo vigente: `docs/adr/004-persistencia-postgresql-y-runtime-contenedores.md`.
+- Versión: 2.2.0 → 2.3.0 (MINOR: nuevo principio de evaluación de agentes y ampliaciones
+  materiales en Restricciones técnicas y Flujo de desarrollo; no elimina ni renumera principios).
+- ADR habilitante: `docs/adr/006-plataforma-evaluacion-agentes-mlflow.md`.
+- Principios añadidos: IV. Evaluación de agentes aislada y reproducible (NON-NEGOTIABLE).
+- Principios sin cambios: I. Núcleo determinista único; II. Arquitectura Hexagonal estricta;
+  III. Gobernanza técnica y calidad (texto y numeración preservados).
+- Secciones modificadas: Restricciones técnicas (perfil eval, TID251, aislamiento de BD);
+  Flujo de desarrollo (pruebas de evaluación offline y auditoría periódica de jueces).
 - Secciones agregadas: ninguna.
 - Secciones eliminadas: ninguna.
 - Placeholders diferidos: ninguno.
@@ -65,6 +56,20 @@ El stack y las compuertas de calidad quedan fijados; cualquier desviación requi
 
 **Rationale:** Herramientas y compuertas uniformes hacen que la conformidad sea verificable en revisión y que las reglas deterministas no se degraden silenciosamente.
 
+### IV. Evaluación de agentes aislada y reproducible (NON-NEGOTIABLE)
+
+La evaluación de agentes vive fuera del núcleo de negocio y nunca compromete la operación.
+
+- Todo el código de evaluación de agentes reside exclusivamente en `evals/`, fuera de `src/`. `evals/` consume contratos y superficies públicas de los adaptadores; no importa internos de `src/domain/` ni de `src/application/`.
+- MLflow está prohibido por Ruff `TID251` (`flake8-tidy-imports` / `banned-api`) en `src/domain/`, `src/application/` y `src/adapters/inbound/`. Ninguno de esos directorios puede importar `mlflow` ni librerías de evaluación.
+- La evaluación se ejecuta en contenedores dedicados bajo el perfil Docker `eval`, con `db-eval` (base aislada `incidentops_eval`) y el servicio MLflow. El perfil `eval` se activa solo cuando se evalúa y no forma parte del runtime operativo por defecto.
+- Ninguna evaluación puede leer ni escribir la base de datos operativa (`db`, `incidentops`). El corpus de evaluación vive en `db-eval`; toda conexión de evaluación apunta a la base de evaluación separada y una URL operativa DEBE ser rechazada.
+- Toda evaluación de agentes combina obligatoriamente: (a) scorers deterministas sobre los contratos estructurados de los adaptadores, y (b) LLM-as-a-Judge parametrizado mediante la variable de entorno `GEMINI_JUDGE_MODEL`. No se admite sustituir los scorers deterministas por el juez ni el juez por los scorers.
+- Las pruebas automatizadas de evaluación residen en `tests/` y DEBEN ejecutarse 100% offline, sin red ni Docker, mediante dobles; la construcción del juez y de los scorers DEBE verificarse sin invocar al modelo.
+- Los resultados de los jueces LLM DEBEN auditarse periódicamente frente al juicio humano; una discrepancia sostenida obliga a revisar el juez y sus instrucciones antes de confiar en sus puntuaciones.
+
+**Rationale:** Separar la evaluación del núcleo y de la operación evita contaminar la base operativa y las reglas de negocio, y permite comparar agentes con métricas reproducibles y auditables.
+
 ## Restricciones técnicas
 
 - Lenguaje y entorno: Python >=3.10; `uv` es el único gestor de dependencias y ejecutor. Dependencias de ejecución: `tiktoken`, `fastapi`, `uvicorn`, `pydantic>=2`, `typer`, `psycopg[binary]`. Dependencias de desarrollo: `pytest`, `httpx` y Ruff.
@@ -75,6 +80,7 @@ El stack y las compuertas de calidad quedan fijados; cualquier desviación requi
 - El runtime de producción se ejecuta con Docker Compose y dos servicios, `api` y `db`; `db` usa `postgres:16-alpine`. La API DEBE exponer un chequeo de salud de conectividad real contra el motor activo; que el proceso esté vivo por sí solo no satisface el chequeo.
 - El adaptador MCP DEBE traducir sus solicitudes a `IncidentService` y reutilizar las entidades del dominio; no introduce reglas de severidad, equipo o duplicados propias.
 - Conforme a ADR-005, se admiten `langgraph`, `langchain-google-genai` y `pgvector` como dependencias de ejecución, y `mcp` para el adaptador primario, confinadas a `src/adapters/`. `src/domain/` y `src/application/` NO DEBEN importarlas. El clasificador agéntico (`LangGraphTriageAgent`) y el detector de duplicados viven en `src/adapters/outbound/`; sus pruebas son 100% offline mediante dobles de `IncidentSemanticSearchPort` y un LLM falso, sin red ni Docker.
+- Conforme a ADR-006, la infraestructura de evaluación es un perfil Docker `eval` separado del runtime operativo: `db-eval` (`pgvector/pgvector:pg16`, base `incidentops_eval`) y MLflow (`ghcr.io/mlflow/mlflow:v3.18.0`, backend SQLite persistente y volumen propio). `mlflow` y las librerías de evaluación se confinan a `evals/`; `src/domain/`, `src/application/` y `src/adapters/inbound/` las prohíben mediante Ruff `TID251`. Ninguna ejecución de evaluación puede tocar `db` (`incidentops`).
 - Código, docstrings y salida de consola se escriben en español. `AGENTS.md` conserva los comandos operativos vigentes y `docs/adr/` las decisiones puntuales.
 
 ## Flujo de desarrollo y compuertas de calidad
@@ -84,6 +90,8 @@ El stack y las compuertas de calidad quedan fijados; cualquier desviación requi
 - La revisión DEBE comprobar que las reglas siguen solo en `src/domain/`, que los adaptadores delegan en `IncidentService`, que los adaptadores SQLite y PostgreSQL respetan `IncidentRepositoryPort`, usan SQL parametrizado sin ORM y no filtran drivers al núcleo, y que no se agregó dependencia de framework ni de motor en el núcleo.
 - La complejidad adicional (capas, mapeos, indirección) DEBE estar justificada por el cumplimiento de estos principios; las refactorizaciones NO DEBEN alterar resultados deterministas ya cubiertos.
 - Un cambio del conjunto de motores admitidos (más allá de SQLite3 y PostgreSQL), de framework estructural o de una regla de dominio aprobada DEBE proponerse primero como ADR y aprobarse antes de implementarse.
+- Las pruebas de evaluación DEBEN ejecutarse 100% offline en `tests/`; una corrida real con `make_judge`/Gemini es una actividad operativa de evaluación, no una prueba automatizada.
+- Los jueces LLM DEBEN auditarse periódicamente frente al juicio humano; la revisión DEBE registrar la comparación y justificar cualquier recalibración del juez.
 
 ## Governance
 
@@ -93,4 +101,4 @@ El versionado sigue Semantic Versioning: MAJOR para eliminación o redefinición
 
 El cumplimiento se revisa en cada pull request con las compuertas descritas; el incumplimiento DEBE corregirse antes de fusionar. Las excepciones temporales DEBEN registrarse con alcance y fecha de expiración en el registro de decisiones.
 
-**Version**: 2.2.0 | **Ratified**: 2026-11-23 | **Last Amended**: 2026-12-01
+**Version**: 2.3.0 | **Ratified**: 2026-11-23 | **Last Amended**: 2026-12-10

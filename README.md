@@ -60,3 +60,40 @@ Ejecuta la demostración del cálculo de SLA actual (donde se evidencia el bug d
 ```bash
 uv run python -m src.sla_calculator
 ```
+
+---
+
+## Semana 4 — Evaluación de agentes con MLflow 3 (*Graders & Evals*)
+
+El Hito 006 añade una suite de evaluación **fuera de `src/`** (en `evals/`) que compara
+cuantitativamente el baseline determinista `RuleBasedTriageClassifier` frente al agente
+`LangGraphTriageAgent`, usando **MLflow 3 autohospedado** (`ADR-006`), más una auditoría
+de calibración Humano-vs-Juez. Qué se hizo:
+
+- **Gobernanza y Spec Kit**: `docs/adr/006-plataforma-evaluacion-agentes-mlflow.md` (MADR,
+  4 opciones comparadas), Hito 006 en `docs/ROADMAP.md`, constitución actualizada y la
+  Feature `specs/006-triage-agent-evals/` (spec, plan, tasks).
+- **Suite de triaje** (`evals/`): dataset dorado de 10 casos
+  (`evals/datasets/triage_golden.json`, distribución 4/2/2/2 y los cuatro equipos),
+  tres *scorers* deterministas (`severity_exact_match`, `team_exact_match`,
+  `domain_contract_and_strategy`) y un juez LLM (`triage_rationale_quality`) en
+  `evals/scorers/triage_scorers.py`, y el runner `evals/run_triage_eval.py` con dos
+  corridas (`triage_rules_baseline` vs. `triage_langgraph_agent`), estrategia esperada
+  inyectada por corrida y bandera `--skip-judge`.
+- **Pruebas 100% offline**: `tests/test_week4_triage_evals.py` (dataset, scorers,
+  contrato/degradación, juez sin red, proyección por corrida).
+- **Resultados y análisis**: documentados en [`EVALS_LOG.md`](EVALS_LOG.md) con métricas
+  reales de MLflow, matriz de confusión del juez y evidencia de consola. El agente mejora
+  frente al baseline en severidad (0.70 → 0.80), equipo (0.80 → 1.00), calidad de
+  rationale (0.00 → 0.80) y, en deduplicación, decisión exacta (0.50 → 0.875).
+- **Aislamiento**: toda la evaluación corre contra `db-eval` (`:5433`) bajo el perfil
+  Docker `eval`; `Ruff TID251` prohíbe `mlflow` en el núcleo hexagonal. `src/` no se modifica.
+
+Ejecución (requiere el perfil `eval` activo y `.env` configurado):
+
+```bash
+docker compose --profile eval up -d db-eval mlflow
+uv run --env-file .env python -m evals.run_triage_eval
+uv run ruff check src/ evals/ tests/
+uv run pytest -v
+```

@@ -1,11 +1,11 @@
-"""Runner de evaluación de detección de duplicados con MLflow 3.
+﻿"""Runner de evaluaciÃ³n de detecciÃ³n de duplicados con MLflow 3.
 
 Ejecuta dos corridas independientes sobre el mismo dataset golden:
-- dedup_heuristic_baseline: detector heurístico (solo decisión exacta).
-- dedup_langgraph_agent: detector LangGraph (decisión + estrategia + judge opcional).
+- dedup_heuristic_baseline: detector heurÃ­stico (solo decisiÃ³n exacta).
+- dedup_langgraph_agent: detector LangGraph (decisiÃ³n + estrategia + judge opcional).
 
 Usa exclusivamente EVAL_DATABASE_URL (db-eval) mediante prepare_eval_environment().
-No modifica código de `src/` ni toca la base operativa.
+No modifica cÃ³digo de `src/` ni toca la base operativa.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import mlflow
+from mlflow.genai import scorer
 
 from evals.scorers import (
     build_dedup_rationale_judge,
@@ -70,7 +71,7 @@ def _result_to_output(result: Any, *, normalize_agent_strategy: bool) -> dict[st
     """Convierte DuplicateDetectionResult a dict serializable para MLflow."""
     strategy = result.strategy
     if normalize_agent_strategy and strategy == "llm_verified":
-        # Normalización solo en capa de evaluación; no se modifica src/.
+        # NormalizaciÃ³n solo en capa de evaluaciÃ³n; no se modifica src/.
         strategy = "langgraph_semantic_agent"
     return {
         "is_duplicate": bool(result.is_duplicate),
@@ -82,7 +83,7 @@ def _result_to_output(result: Any, *, normalize_agent_strategy: bool) -> dict[st
 
 
 def make_heuristic_predict_fn(repository: Any) -> Callable[..., dict[str, Any]]:
-    """Crea predict_fn para el baseline heurístico (estrategia sin normalizar)."""
+    """Crea predict_fn para el baseline heurÃ­stico (estrategia sin normalizar)."""
     detector = HeuristicDuplicateDetector(repository)
 
     def predict_fn(incident_id, title, raw_text, duplicate_group_key) -> dict[str, Any]:
@@ -120,11 +121,11 @@ def make_langgraph_predict_fn(
 
 
 def _metric_value(metrics: dict[str, Any], scorer_name: str) -> str:
-    """Obtiene una métrica agregada de forma defensiva según convención de MLflow."""
+    """Obtiene una mÃ©trica agregada de forma defensiva segÃºn convenciÃ³n de MLflow."""
     for key in (f"{scorer_name}/mean", f"{scorer_name}/score/mean", scorer_name):
         if key in metrics:
             return f"{metrics[key]:.4f}" if isinstance(metrics[key], (int, float)) else str(metrics[key])
-    # Búsqueda defensiva por prefijo.
+    # BÃºsqueda defensiva por prefijo.
     for key, value in metrics.items():
         if key.startswith(scorer_name) and key.endswith("mean"):
             return f"{value:.4f}" if isinstance(value, (int, float)) else str(value)
@@ -135,7 +136,7 @@ def _print_run_summary(name: str, run_id: str, metrics: dict[str, Any]) -> None:
     print(f"\n== {name} ==")
     print(f"run_id: {run_id}")
     if not metrics:
-        print("metrics: (sin métricas reportadas)")
+        print("metrics: (sin mÃ©tricas reportadas)")
         return
     for key in sorted(metrics):
         value = metrics[key]
@@ -167,7 +168,7 @@ def _run_evaluation(
 
 
 def _parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Ejecuta evaluación de deduplicación con MLflow.")
+    parser = argparse.ArgumentParser(description="Ejecuta evaluaciÃ³n de deduplicaciÃ³n con MLflow.")
     parser.add_argument(
         "--skip-judge",
         action="store_true",
@@ -200,7 +201,7 @@ def main() -> None:
         "skip_judge": args.skip_judge,
     }
 
-    # 1) Baseline heurístico: solo decisión exacta (sin scorer de estrategia).
+    # 1) Baseline heurÃ­stico: solo decisiÃ³n exacta (sin scorer de estrategia).
     heuristic_predict_fn = make_heuristic_predict_fn(repository)
     baseline_run_id, baseline_metrics = _run_evaluation(
         run_name="dedup_heuristic_baseline",
@@ -218,7 +219,16 @@ def main() -> None:
     langgraph_predict_fn = make_langgraph_predict_fn(repository, eval_dsn)
     langgraph_scorers: list[Any] = [duplicate_decision_exact, short_circuit_strategy]
     if not args.skip_judge:
-        langgraph_scorers.append(build_dedup_rationale_judge())
+        # Se envuelve el juez `make_judge` en un `@scorer` del mismo nombre para que
+        # MLflow 3.18 agregue su veredicto yes/no a `dedup_rationale_groundedness/mean`
+        # (los jueces `make_judge` no se agregan solos; los `@scorer`, sí).
+        _judge = build_dedup_rationale_judge()
+
+        @scorer
+        def dedup_rationale_groundedness(inputs, outputs, expectations):
+            return _judge(inputs=inputs, outputs=outputs, expectations=expectations)
+
+        langgraph_scorers.append(dedup_rationale_groundedness)
     agent_run_id, agent_metrics = _run_evaluation(
         run_name="dedup_langgraph_agent",
         predict_fn=langgraph_predict_fn,
@@ -230,7 +240,7 @@ def main() -> None:
             "strategy_normalization": "llm_verified->langgraph_semantic_agent",
             "gemini_model": os.getenv("GEMINI_MODEL", ""),
             "gemini_embedding_model": os.getenv("GEMINI_EMBEDDING_MODEL", ""),
-            "gemini_judge_model": os.getenv("GEMINI_JUDGE_MODEL", "gemini-2.5-flash"),
+            "gemini_judge_model": os.getenv("GEMINI_JUDGE_MODEL", "gemini-3.5-flash-lite"),
             "min_similarity": 0.50,
             "candidate_limit": 5,
         },
@@ -251,3 +261,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+

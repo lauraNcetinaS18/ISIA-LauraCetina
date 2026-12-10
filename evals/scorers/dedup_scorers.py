@@ -102,7 +102,7 @@ def short_circuit_strategy(outputs: dict, expectations: dict) -> Feedback:
 
 def build_dedup_rationale_judge(judge_model: str | None = None):
     """Construye un juez LLM (MLflow) para evaluar groundedness del rationale."""
-    model_name = judge_model or os.environ.get("GEMINI_JUDGE_MODEL") or "gemini-2.5-flash"
+    model_name = judge_model or os.environ.get("GEMINI_JUDGE_MODEL") or "gemini-3.5-flash-lite"
     instructions = (
         "Eres un evaluador de groundedness para la justificación (rationale) de detección de duplicados de incidentes.\n"
         "Debes evaluar únicamente usando {{ inputs }}, {{ outputs }} y {{ expectations }}.\n\n"
