@@ -9,3 +9,10 @@ venv/
 .vscode/
 .pdf
 !.env.example
+
+# Artefactos de cobertura y de MLflow local (no se versionan).
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+mlruns/

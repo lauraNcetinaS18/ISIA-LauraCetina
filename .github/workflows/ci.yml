@@ -1,0 +1,43 @@
+name: CI Quality Gate
+
+# Compuerta de calidad: estilo + fronteras hexagonales (Ruff TID251), pruebas con
+# cobertura mínima del núcleo de negocio y validación del perfil Docker de evaluación.
+on:
+  push:
+    branches:
+      - main
+      - "entregable-*"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Configurar Python
+        run: uv python install 3.12
+
+      - name: Instalación reproducible de dependencias
+        run: uv sync --dev
+
+      - name: Ruff (estilo + fronteras hexagonales TID251)
+        run: uv run ruff check src/ evals/ tests/
+
+      - name: Ruff análisis estático de seguridad (flake8-bandit S)
+        run: uv run ruff check --select S src/
+
+      - name: Pruebas con cobertura mínima del núcleo de negocio (>=80%)
+        run: >-
+          uv run pytest -v
+          --cov=src/domain --cov=src/application
+          --cov-report=term-missing --cov-fail-under=80
+
+      - name: Validar perfil Docker de evaluación
+        run: docker compose --profile eval config -q

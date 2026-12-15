@@ -13,9 +13,15 @@ class HealthResponse(BaseModel):
     database: Literal["connected", "unavailable"]
 
 
+# V4 (OWASP API4 — Unrestricted Resource Consumption): límites estrictos de entrada.
+MAX_INCIDENT_ID = 64
+MAX_TITLE = 200
+MAX_RAW_TEXT = 4000
+
+
 class TriageRequest(BaseModel):
-    incident_id: str = Field(min_length=1)
-    raw_text: str = Field(min_length=1)
+    incident_id: str = Field(min_length=1, max_length=MAX_INCIDENT_ID)
+    raw_text: str = Field(min_length=1, max_length=MAX_RAW_TEXT)
 
     @field_validator("incident_id", "raw_text")
     @classmethod
@@ -37,9 +43,11 @@ class TriageResponse(BaseModel):
 
 
 class CreateIncidentRequest(BaseModel):
-    title: str = Field(min_length=1)
-    raw_text: str = Field(min_length=1)
-    incident_id: str | None = Field(default=None, pattern=r"^INC-[0-9a-f]{8}$")
+    title: str = Field(min_length=1, max_length=MAX_TITLE)
+    raw_text: str = Field(min_length=1, max_length=MAX_RAW_TEXT)
+    incident_id: str | None = Field(
+        default=None, max_length=MAX_INCIDENT_ID, pattern=r"^INC-[0-9a-f]{8}$"
+    )
     created_at: datetime | None = None
     status: IncidentStatus = "OPEN"
 

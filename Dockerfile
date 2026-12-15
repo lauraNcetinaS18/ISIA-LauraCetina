@@ -17,6 +17,10 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src/ ./src/
 COPY data/ ./data/
 
+# V4 (Docker security best practices): ejecutar como usuario sin privilegios, no root.
+RUN useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app
+USER appuser
+
 EXPOSE 8000
 
 # Servir la API FastAPI mediante el factory create_app.

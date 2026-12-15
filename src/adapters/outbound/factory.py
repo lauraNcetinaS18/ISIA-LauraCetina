@@ -58,7 +58,12 @@ def create_incident_service() -> "IncidentService":
       heurístico determinista y no indexa embeddings, preservando el comportamiento
       de la Semana 2.
     """
+    from src.adapters.outbound.observability import configure_mlflow_tracing
     from src.application.services import IncidentService
+
+    # Trazabilidad opt-in (no-op con MLFLOW_TRACING_ENABLED=false): habilita trazas
+    # en peticiones reales por FastAPI, CLI o MCP sin afectar pruebas offline ni CI.
+    configure_mlflow_tracing()
 
     database_url = os.environ.get("DATABASE_URL")
     repository = create_repository(database_url)

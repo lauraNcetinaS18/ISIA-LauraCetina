@@ -1,8 +1,19 @@
-"""Adaptador REST para el triaje y el resumen de incidentes."""
+"""Adaptador REST para el triaje y el resumen de incidentes.
 
+Endurecimiento de seguridad (V4, OWASP API Security):
+- Autenticación opcional por cabecera `X-API-Key` leyendo `INCIDENTOPS_API_KEY`
+  (comparación en tiempo constante). Si la variable está vacía, la API queda abierta
+  (compatibilidad); si tiene valor, las rutas `/api/v1/incidents*` exigen la clave.
+- Manejador global de excepciones que devuelve 500 genérico sin filtrar trazas ni
+  cadenas de conexión. `GET /health` permanece público.
+"""
+
+import hmac
+import os
 from datetime import datetime
 
-from fastapi import FastAPI, HTTPException, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 
 from src.adapters.inbound.api.schemas import (
     ActiveIncidentsSummaryResponse,
@@ -21,6 +32,24 @@ from src.application.services import (
     ValidationError,
 )
 
+_GENERIC_500_MESSAGE = "Error interno inesperado al procesar la solicitud."
+
+
+def _verify_optional_api_key(x_api_key: str | None = Header(default=None)) -> None:
+    """Exige `X-API-Key` válida solo si `INCIDENTOPS_API_KEY` tiene valor.
+
+    Comparación en tiempo constante con `hmac.compare_digest` para evitar ataques de
+    temporización. Con la variable vacía/ausente, la API mantiene compatibilidad abierta.
+    """
+    esperada = os.environ.get("INCIDENTOPS_API_KEY", "")
+    if not esperada:
+        return
+    if x_api_key is None or not hmac.compare_digest(str(x_api_key), esperada):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="X-API-Key ausente o inválida",
+        )
+
 
 def create_app(repository: IncidentRepositoryPort | None = None) -> FastAPI:
     """Construye la aplicación FastAPI con el caso de uso de triaje.
@@ -34,6 +63,16 @@ def create_app(repository: IncidentRepositoryPort | None = None) -> FastAPI:
         service = IncidentService(repository)
     else:
         service = create_incident_service()
+
+    @app.exception_handler(Exception)
+    async def _unhandled_exception_handler(
+        request: Request, exc: Exception
+    ) -> JSONResponse:
+        """Devuelve 500 genérico sin filtrar trazas, mensajes internos ni DSN."""
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": _GENERIC_500_MESSAGE},
+        )
 
     @app.get("/health", response_model=HealthResponse)
     def health(response: Response) -> HealthResponse:
@@ -66,6 +105,7 @@ def create_app(repository: IncidentRepositoryPort | None = None) -> FastAPI:
         "/api/v1/incidents",
         response_model=IncidentCreatedResponse,
         status_code=status.HTTP_201_CREATED,
+        dependencies=[Depends(_verify_optional_api_key)],
     )
     def crear_incidente(request: CreateIncidentRequest) -> IncidentCreatedResponse:
         try:
@@ -86,6 +126,7 @@ def create_app(repository: IncidentRepositoryPort | None = None) -> FastAPI:
     @app.get(
         "/api/v1/incidents/{incident_id}/sla",
         response_model=SLAEvaluationResponse,
+        dependencies=[Depends(_verify_optional_api_key)],
     )
     def evaluar_sla(
         incident_id: str, reference_time: str | None = None
@@ -113,7 +154,11 @@ def create_app(repository: IncidentRepositoryPort | None = None) -> FastAPI:
             ) from exc
         return SLAEvaluationResponse(**resultado)
 
-    @app.get("/api/v1/incidents/summary", response_model=ActiveIncidentsSummaryResponse)
+    @app.get(
+        "/api/v1/incidents/summary",
+        response_model=ActiveIncidentsSummaryResponse,
+        dependencies=[Depends(_verify_optional_api_key)],
+    )
     def resumen_activos(component: str | None = None) -> ActiveIncidentsSummaryResponse:
         try:
             resultado = service.get_active_incidents_summary(component_filter=component)

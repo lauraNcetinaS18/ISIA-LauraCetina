@@ -19,6 +19,25 @@ _ESTADOS_ABIERTOS = ("OPEN", "IN_PROGRESS", "ESCALATION_REQUIRED")
 _EMBEDDING_DIM = 768
 _SNIPPET_LEN = 160
 
+# V4 (S608): consultas SQL ESTÁTICAS y parametrizadas. En lugar de ensamblar el WHERE
+# con f-strings (vector de inyección aunque los valores vayan parametrizados), se
+# predefinen las cuatro combinaciones de filtros; ningún dato externo entra en el texto
+# SQL. Los marcadores `%s` reciben siempre valores vía parámetros de psycopg.
+_SELECT_HEAD = (
+    "SELECT incident_id, title, raw_text, component, status, "
+    "1 - (embedding <=> %s::vector) AS similarity_score "
+    "FROM incident_embeddings"
+)
+_SELECT_TAIL = " ORDER BY embedding <=> %s::vector ASC LIMIT %s"
+_STATUS_IN = "status IN (%s, %s, %s)"  # len(_ESTADOS_ABIERTOS) == 3, fijo.
+
+_QUERY_NO_FILTER = _SELECT_HEAD + _SELECT_TAIL
+_QUERY_ONLY_OPEN = f"{_SELECT_HEAD} WHERE {_STATUS_IN}{_SELECT_TAIL}"
+_QUERY_EXCLUDE = f"{_SELECT_HEAD} WHERE incident_id <> %s{_SELECT_TAIL}"
+_QUERY_ONLY_OPEN_EXCLUDE = (
+    f"{_SELECT_HEAD} WHERE {_STATUS_IN} AND incident_id <> %s{_SELECT_TAIL}"
+)
+
 
 class EmbeddingProvider(Protocol):
     """Proveedor mínimo de embeddings (compatible con LangChain y con dobles)."""
@@ -137,26 +156,22 @@ class PgVectorIncidentSemanticStore:
         """Recupera los incidentes más cercanos a `query_text` por coseno."""
         vector = self._embeddings.embed_query(query_text)
 
-        condiciones: list[str] = []
-        parametros: list[object] = [vector]
-        if only_open:
-            marcadores = ", ".join(["%s"] * len(_ESTADOS_ABIERTOS))
-            condiciones.append(f"status IN ({marcadores})")
-            parametros.extend(_ESTADOS_ABIERTOS)
-        if exclude_incident_id is not None:
-            condiciones.append("incident_id <> %s")
-            parametros.append(exclude_incident_id)
-
-        where = f"WHERE {' AND '.join(condiciones)}" if condiciones else ""
-        consulta = f"""
-            SELECT incident_id, title, raw_text, component, status,
-                   1 - (embedding <=> %s::vector) AS similarity_score
-            FROM incident_embeddings
-            {where}
-            ORDER BY embedding <=> %s::vector ASC
-            LIMIT %s
-        """
-        parametros_finales = [vector, *parametros[1:], vector, limit]
+        # Selecciona una consulta ESTÁTICA según los filtros y arma solo la lista de
+        # parámetros (nunca el texto SQL) con los valores correspondientes.
+        if only_open and exclude_incident_id is not None:
+            consulta = _QUERY_ONLY_OPEN_EXCLUDE
+            parametros_finales: list[object] = [
+                vector, *_ESTADOS_ABIERTOS, exclude_incident_id, vector, limit
+            ]
+        elif only_open:
+            consulta = _QUERY_ONLY_OPEN
+            parametros_finales = [vector, *_ESTADOS_ABIERTOS, vector, limit]
+        elif exclude_incident_id is not None:
+            consulta = _QUERY_EXCLUDE
+            parametros_finales = [vector, exclude_incident_id, vector, limit]
+        else:
+            consulta = _QUERY_NO_FILTER
+            parametros_finales = [vector, vector, limit]
 
         conn = self._connection()
         try:

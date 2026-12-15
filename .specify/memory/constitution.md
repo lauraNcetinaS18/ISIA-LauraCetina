@@ -1,14 +1,14 @@
 <!--
 Sync Impact Report
-- Versión: 2.2.0 → 2.3.0 (MINOR: nuevo principio de evaluación de agentes y ampliaciones
-  materiales en Restricciones técnicas y Flujo de desarrollo; no elimina ni renumera principios).
-- ADR habilitante: `docs/adr/006-plataforma-evaluacion-agentes-mlflow.md`.
-- Principios añadidos: IV. Evaluación de agentes aislada y reproducible (NON-NEGOTIABLE).
+- Versión: 2.3.0 → 2.4.0 (MINOR: nuevo principio de seguridad de agentes y fronteras en
+  adaptadores; no elimina ni renumera principios previos).
+- ADR habilitante: `docs/adr/007-estrategia-seguridad-y-guardrails-en-adaptadores.md`.
+- Principios añadidos: V. Seguridad de agentes y fronteras en adaptadores (NON-NEGOTIABLE).
 - Principios sin cambios: I. Núcleo determinista único; II. Arquitectura Hexagonal estricta;
-  III. Gobernanza técnica y calidad (texto y numeración preservados).
-- Secciones modificadas: Restricciones técnicas (perfil eval, TID251, aislamiento de BD);
-  Flujo de desarrollo (pruebas de evaluación offline y auditoría periódica de jueces).
-- Secciones agregadas: ninguna.
+  III. Gobernanza técnica y calidad; IV. Evaluación de agentes aislada y reproducible.
+- Secciones modificadas: ninguna (el nuevo principio se apoya en las restricciones vigentes
+  de TID251, aislamiento de BD y compuertas de calidad).
+- Historial previo: 2.2.0 → 2.3.0 añadió IV (ADR-006, evaluación de agentes).
 - Secciones eliminadas: ninguna.
 - Placeholders diferidos: ninguno.
 -->
@@ -69,6 +69,18 @@ La evaluación de agentes vive fuera del núcleo de negocio y nunca compromete l
 - Los resultados de los jueces LLM DEBEN auditarse periódicamente frente al juicio humano; una discrepancia sostenida obliga a revisar el juez y sus instrucciones antes de confiar en sus puntuaciones.
 
 **Rationale:** Separar la evaluación del núcleo y de la operación evita contaminar la base operativa y las reglas de negocio, y permite comparar agentes con métricas reproducibles y auditables.
+
+### V. Seguridad de agentes y fronteras en adaptadores (NON-NEGOTIABLE)
+
+Conforme a ADR-007, la seguridad de prompts, los guardrails y los controles de frontera viven en los adaptadores; `src/domain/` permanece 100% puro y agnóstico de modelos de lenguaje y protocolos.
+
+- El saneamiento de entradas, la delimitación XML de contenido externo y los pisos de invariantes críticos (`enforce_triage_security_floor`, `enforce_dedup_security_guard`) residen en `src/adapters/outbound/agent_guardrails.py`. `src/domain/` NO contiene lógica de prompts ni patrones de ataque.
+- Todo contenido externo no confiable (reporte del usuario y candidatos recuperados de pgvector) DEBE sanearse y envolverse en etiquetas `<untrusted_*>` antes de interpolarse en un prompt, y el `SystemMessage` DEBE instruir al modelo a ignorar cualquier orden incrustada en esas etiquetas.
+- Los adaptadores primarios aplican mínimo privilegio por defecto: el servidor MCP soporta modo solo lectura (`INCIDENTOPS_MCP_READONLY`) y etiqueta datos externos (`untrusted_content_warning`); la API HTTP soporta autenticación opcional por `X-API-Key` (`INCIDENTOPS_API_KEY`, comparación en tiempo constante), límites de entrada y errores 500 genéricos sin fuga de detalles internos. El contenedor de producción corre como usuario no-root.
+- Las compuertas de CI DEBEN incluir cobertura ≥80% del núcleo de negocio y análisis estático de seguridad `uv run ruff check --select S src/` limpio; el SQL se construye con consultas estáticas parametrizadas (prohibido S608).
+- Cada vector mitigado DEBE tener pruebas negativas offline y, cuando aplique, evidencia EDD (Antes vs. Después) en MLflow, sin degradar los controles benignos (over-blocking).
+
+**Rationale:** Concentrar los guardrails en los adaptadores cierra los vectores OWASP LLM/API sin acoplar el núcleo determinista a modelos ni protocolos, y las compuertas automáticas evitan regresiones de seguridad.
 
 ## Restricciones técnicas
 
